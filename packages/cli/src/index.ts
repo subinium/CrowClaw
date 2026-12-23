@@ -3585,18 +3585,9 @@ export async function startRepl(options: ReplOptions = {}): Promise<void> {
 
   // Auto-start gateway if tokens are configured
   const gatewayStatuses = await autoStartGateway(async (msg) => {
-    // Forward gateway messages through the runtime agent loop
-    try {
-      const response = await runtime.fetch(cliRequest(`http://localhost/api/sessions/gateway-${msg.platform}-${msg.channelId}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ message: msg.text }),
-      }));
-      const data = await response.json() as { reply?: string; message?: string };
-      return data.reply ?? data.message ?? '';
-    } catch {
-      return 'Sorry, I encountered an error processing your message.';
-    }
+    // Same session key, access policy, idempotency and debounce as the webhook path.
+    const { createCliGatewayDispatcher } = await import('./gateway-dispatch.js');
+    return createCliGatewayDispatcher(runtime, { buildRequest: cliRequest })(msg);
   });
 
   if (gatewayStatuses.length > 0) {
@@ -3734,17 +3725,9 @@ export async function runServe(options: CliRunOptions & { port?: number } = {}):
 
   // Auto-start gateway alongside serve
   const gatewayStatuses = await autoStartGateway(async (msg) => {
-    try {
-      const response = await runtime.fetch(cliRequest(`http://localhost/api/sessions/gateway-${msg.platform}-${msg.channelId}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ message: msg.text }),
-      }));
-      const data = await response.json() as { reply?: string; message?: string };
-      return data.reply ?? data.message ?? '';
-    } catch {
-      return 'Sorry, I encountered an error processing your message.';
-    }
+    // Same session key, access policy, idempotency and debounce as the webhook path.
+    const { createCliGatewayDispatcher } = await import('./gateway-dispatch.js');
+    return createCliGatewayDispatcher(runtime, { buildRequest: cliRequest })(msg);
   });
 
   const onListening = () => {

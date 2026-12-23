@@ -1,7 +1,17 @@
 // Standalone ACP server — not auto-started by runtime
 
-import { createInterface } from 'node:readline';
 import type { ToolCatalog, QueuedUserMessage } from '@crowclaw/core';
+import {
+  JsonRpcErrorCode,
+  NdjsonLineSplitter,
+  dispatchJsonRpc,
+  encodeNdjsonLine,
+  jsonRpcError,
+  jsonRpcResult,
+  parseJsonRpc,
+  type JsonRpcId,
+  type JsonRpcResponse,
+} from '@crowclaw/shared';
 
 // ---------------------------------------------------------------------------
 // ACP message types (JSON-RPC 2.0 over stdio)
@@ -9,14 +19,18 @@ import type { ToolCatalog, QueuedUserMessage } from '@crowclaw/core';
 
 export interface AcpRequest {
   jsonrpc: '2.0';
-  id: number | string;
+  /** `null` is legal JSON-RPC (discouraged); notifications are dispatched
+   *  with `null` and their response is discarded. */
+  id: JsonRpcId;
   method: string;
   params?: Record<string, unknown>;
 }
 
 export interface AcpResponse {
   jsonrpc: '2.0';
-  id: number | string;
+  /** `null` only when the request id could not be read (parse error,
+   *  invalid request), per JSON-RPC 2.0. */
+  id: JsonRpcId;
   result?: unknown;
   error?: { code: number; message: string; data?: unknown };
 }
@@ -109,10 +123,9 @@ export interface AcpAgentLoop {
 // JSON-RPC error codes
 // ---------------------------------------------------------------------------
 
-const PARSE_ERROR = -32700;
-const INVALID_REQUEST = -32600;
-const METHOD_NOT_FOUND = -32601;
-const INTERNAL_ERROR = -32603;
+const METHOD_NOT_FOUND = JsonRpcErrorCode.MethodNotFound;
+const INVALID_PARAMS = JsonRpcErrorCode.InvalidParams;
+const INTERNAL_ERROR = JsonRpcErrorCode.InternalError;
 
 // ---------------------------------------------------------------------------
 // AcpServer
@@ -144,6 +157,13 @@ export class AcpServer {
 
   async handleRequest(request: AcpRequest): Promise<AcpResponse> {
     const id = request.id;
+
+    // Every ACP method takes by-name params; reject by-position arrays (and
+    // other non-objects from the HTTP bridge) instead of reading undefined.
+    const params: unknown = request.params;
+    if (params !== undefined && (typeof params !== 'object' || params === null || Array.isArray(params))) {
+      return this.respondError(id, INVALID_PARAMS, 'ACP params must be an object');
+    }
 
     try {
       switch (request.method) {
@@ -183,7 +203,7 @@ export class AcpServer {
         case 'sessions/delete': {
           const sessionId = request.params?.['sessionId'];
           if (typeof sessionId !== 'string') {
-            return this.respondError(id, INVALID_REQUEST, 'Missing sessionId');
+            return this.respondError(id, INVALID_PARAMS, 'Missing sessionId');
           }
           const deleted = this.sessions.delete(sessionId);
           return this.respondOk(id, { deleted });
@@ -200,7 +220,7 @@ export class AcpServer {
           if (typeof sessionId !== 'string' || typeof message !== 'string') {
             return this.respondError(
               id,
-              INVALID_REQUEST,
+              INVALID_PARAMS,
               'Missing sessionId or message',
             );
           }
@@ -209,7 +229,7 @@ export class AcpServer {
           if (!session) {
             return this.respondError(
               id,
-              INVALID_REQUEST,
+              INVALID_PARAMS,
               `Session not found: ${sessionId}`,
             );
           }
@@ -241,7 +261,7 @@ export class AcpServer {
           if (typeof sessionId !== 'string' || typeof guidance !== 'string') {
             return this.respondError(
               id,
-              INVALID_REQUEST,
+              INVALID_PARAMS,
               'Missing sessionId or guidance',
             );
           }
@@ -249,7 +269,7 @@ export class AcpServer {
           if (!session) {
             return this.respondError(
               id,
-              INVALID_REQUEST,
+              INVALID_PARAMS,
               `Session not found: ${sessionId}`,
             );
           }
@@ -283,7 +303,7 @@ export class AcpServer {
           if (typeof sessionId !== 'string' || typeof message !== 'string') {
             return this.respondError(
               id,
-              INVALID_REQUEST,
+              INVALID_PARAMS,
               'Missing sessionId or message',
             );
           }
@@ -291,7 +311,7 @@ export class AcpServer {
           if (!session) {
             return this.respondError(
               id,
-              INVALID_REQUEST,
+              INVALID_PARAMS,
               `Session not found: ${sessionId}`,
             );
           }
@@ -325,7 +345,7 @@ export class AcpServer {
           // use this for the "show pending messages" view.
           const sessionId = request.params?.['sessionId'];
           if (typeof sessionId !== 'string') {
-            return this.respondError(id, INVALID_REQUEST, 'Missing sessionId');
+            return this.respondError(id, INVALID_PARAMS, 'Missing sessionId');
           }
           if (!this.agentLoop.peekQueue) {
             return this.respondOk(id, { messages: [], available: false });
@@ -399,17 +419,36 @@ export class AcpServer {
     return session;
   }
 
-  private respondOk(id: number | string, result: unknown): AcpResponse {
-    return { jsonrpc: '2.0', id, result };
+  private respondOk(id: JsonRpcId, result: unknown): AcpResponse {
+    return jsonRpcResult(id, result);
   }
 
   private respondError(
-    id: number | string,
+    id: JsonRpcId,
     code: number,
     message: string,
     data?: unknown,
   ): AcpResponse {
-    return { jsonrpc: '2.0', id, error: { code, message, data } };
+    return jsonRpcError(id, code, message, data);
+  }
+
+  /**
+   * Handle one raw JSON-RPC payload (an NDJSON line or HTTP body) with full
+   * JSON-RPC 2.0 reply semantics. Resolves with the response(s) to send, or
+   * `null` when nothing may be sent:
+   *   - malformed JSON -> -32700 with `id: null`
+   *   - invalid request object -> -32600 (id echoed when readable, else null)
+   *   - notifications (no `id`) are processed but never answered
+   *   - batches return an array of the request responses (or `null` when the
+   *     batch held only notifications); an empty batch is one -32600
+   */
+  async handleMessage(text: string): Promise<AcpResponse | AcpResponse[] | null> {
+    return dispatchJsonRpc(parseJsonRpc(text), {
+      request: (request) => this.handleRequest(request as AcpRequest) as Promise<JsonRpcResponse>,
+      notification: async (notification) => {
+        await this.handleRequest({ ...(notification as Omit<AcpRequest, 'id'>), id: null });
+      },
+    });
   }
 }
 
@@ -417,76 +456,77 @@ export class AcpServer {
 // AcpStdioTransport
 // ---------------------------------------------------------------------------
 
-export class AcpStdioTransport {
-  private rl: ReturnType<typeof createInterface> | null = null;
+export interface AcpStdioStreams {
+  input: {
+    on(event: 'data', listener: (chunk: string | Uint8Array) => void): unknown;
+    on(event: 'end', listener: () => void): unknown;
+    off?(event: string, listener: (...args: never[]) => void): unknown;
+    pause?(): unknown;
+  };
+  output: { write(chunk: string): unknown };
+}
 
-  constructor(private readonly server: AcpServer) {}
+export class AcpStdioTransport {
+  private streams: AcpStdioStreams | null = null;
+  private splitter: NdjsonLineSplitter | null = null;
+  private onData: ((chunk: string | Uint8Array) => void) | null = null;
+  private onEnd: (() => void) | null = null;
+
+  /** `streams` defaults to process.stdin / process.stdout. */
+  constructor(
+    private readonly server: AcpServer,
+    private readonly streamsOverride?: AcpStdioStreams,
+  ) {}
 
   start(): void {
-    this.rl = createInterface({ input: process.stdin, terminal: false });
-
-    this.rl.on('line', (line: string) => {
-      const trimmed = line.trim();
-      if (trimmed.length === 0) return;
-
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(trimmed);
-      } catch {
-        this.send({
-          jsonrpc: '2.0',
-          id: 0,
-          error: { code: PARSE_ERROR, message: 'Parse error' },
-        });
-        return;
-      }
-
-      const request = parsed as AcpRequest;
-      if (
-        !request ||
-        typeof request !== 'object' ||
-        request.jsonrpc !== '2.0' ||
-        request.id === undefined ||
-        typeof request.method !== 'string'
-      ) {
-        const rawId = (parsed as Record<string, unknown>)?.['id'];
-        this.send({
-          jsonrpc: '2.0',
-          id: typeof rawId === 'number' || typeof rawId === 'string' ? rawId : 0,
-          error: { code: INVALID_REQUEST, message: 'Invalid Request' },
-        });
-        return;
-      }
-
-      this.server
-        .handleRequest(request)
-        .then((response) => {
-          this.send(response);
-          if (this.server.isShutdownRequested()) {
-            this.stop();
-          }
-        })
-        .catch((error: unknown) => {
-          const msg =
-            error instanceof Error ? error.message : String(error);
-          this.send({
-            jsonrpc: '2.0',
-            id: request.id,
-            error: { code: INTERNAL_ERROR, message: msg },
-          });
-        });
-    });
+    const streams = this.streamsOverride ?? {
+      input: process.stdin as unknown as AcpStdioStreams['input'],
+      output: process.stdout,
+    };
+    const splitter = new NdjsonLineSplitter();
+    this.streams = streams;
+    this.splitter = splitter;
+    this.onData = (chunk) => {
+      for (const line of splitter.push(chunk)) this.handleLine(line);
+    };
+    this.onEnd = () => {
+      for (const line of splitter.flush()) this.handleLine(line);
+    };
+    streams.input.on('data', this.onData);
+    streams.input.on('end', this.onEnd);
   }
 
-  private send(message: AcpResponse | AcpNotification): void {
-    process.stdout.write(JSON.stringify(message) + '\n');
+  private handleLine(line: string): void {
+    void this.server
+      .handleMessage(line)
+      .then((reply) => {
+        if (reply !== null) this.send(reply);
+        if (this.server.isShutdownRequested()) this.stop();
+      })
+      .catch((error: unknown) => {
+        // handleMessage converts handler failures into responses; reaching
+        // here means the payload itself could not be dispatched.
+        const msg = error instanceof Error ? error.message : String(error);
+        this.send(jsonRpcError(null, INTERNAL_ERROR, msg));
+      });
+  }
+
+  private send(message: AcpResponse | AcpResponse[] | AcpNotification): void {
+    (this.streams?.output ?? process.stdout).write(encodeNdjsonLine(message));
   }
 
   stop(): void {
-    if (this.rl) {
-      this.rl.close();
-      this.rl = null;
+    const input = this.streams?.input;
+    if (input?.off) {
+      if (this.onData) input.off('data', this.onData);
+      if (this.onEnd) input.off('end', this.onEnd);
     }
+    // Removing the listener leaves stdin flowing; pause it so the process
+    // can exit after `shutdown`, as readline.close() used to allow.
+    input?.pause?.();
+    this.onData = null;
+    this.onEnd = null;
+    this.splitter = null;
   }
 }
 

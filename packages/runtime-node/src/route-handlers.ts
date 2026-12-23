@@ -27,6 +27,7 @@ import {
   buildEmailDispatch,
   buildGatewayDeliveryPlan,
   buildGatewayIdempotencyKey,
+  buildGatewayRetryPolicy,
   buildGatewaySessionKey,
   buildMatrixDispatch,
   buildSignalDispatch,
@@ -46,6 +47,7 @@ import {
   createTypingIndicator,
   deleteTelegramWebhook,
   evaluateGatewayEndpointPolicy,
+  executeWithRetry,
   getTelegramWebhookInfo,
   normalizeDiscordWebhook,
   normalizeEmailWebhook,
@@ -63,7 +65,6 @@ import {
   probeTelegram,
   probeWhatsApp,
   resolveGatewayEndpointPolicy,
-  sendTelegramMessage,
   setTelegramWebhook,
   verifySlackSignature,
   type GatewayCallerScope,
@@ -93,6 +94,7 @@ import { createProviderFromSlot } from './provider-factory.js';
 import { compareSemverLike } from './gateway-wiring.js';
 import { BUILTIN_MCP_CATALOG, BUILTIN_PLUGIN_CATALOG, buildMcpServerConfigFromCatalog, getMcpCatalogEntry, getPluginCatalogEntry, validateMcpCatalogEnv } from './runtime-catalogs.js';
 import { routePaths } from './route-paths.js';
+import { isDebounceMerged } from './runtime-support.js';
 import { isPrometheusMetricsEnabled, renderPrometheusMetrics } from './otel.js';
 import { handleWebSocketUpgrade } from './websocket.js';
 
@@ -444,7 +446,6 @@ const DANGEROUS_ROUTES = [
   '/api/workspace/patchLines', '/api/workspace/patchText',
   '/api/workspace/patch', '/api/workspace/patch-text',
   '/api/scheduler/start', '/api/scheduler/stop',
-  '/api/mcp/connect', '/api/mcp/disconnect',
   '/api/mcp/servers',
   '/api/plugins/install', '/api/plugins/configure', '/api/plugins/uninstall',
   '/api/providers/config',
@@ -2671,6 +2672,10 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           const debouncedText = await gatewayDebouncer.debounce(
             message.platform, message.userId ?? 'unknown', message.channelId ?? 'unknown', message.text
           );
+          if (isDebounceMerged(debouncedText)) {
+            // Folded into a newer message's window; that request runs the agent once.
+            return Response.json({ ok: true, merged: true, sessionId });
+          }
           const result = await runConfiguredAgent({
             sessionId,
             userMessage: debouncedText,
@@ -2750,6 +2755,10 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           const debouncedDiscordText = await gatewayDebouncer.debounce(
             'discord', dispatch.payload.userId ?? 'unknown', dispatch.payload.workspaceId ?? 'unknown', dispatch.payload.userMessage
           );
+          if (isDebounceMerged(debouncedDiscordText)) {
+            // Folded into a newer message's window; that request runs the agent once.
+            return Response.json({ ok: true, merged: true, sessionId: dispatch.sessionId });
+          }
           const result = await runConfiguredAgent({
             sessionId: dispatch.sessionId,
             userMessage: debouncedDiscordText,
@@ -2800,6 +2809,11 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           const debouncedTelegramText = await gatewayDebouncer.debounce(
             'telegram', dispatch.payload.userId ?? 'unknown', dispatch.payload.workspaceId ?? chatId, dispatch.payload.userMessage
           );
+          if (isDebounceMerged(debouncedTelegramText)) {
+            // Folded into a newer message's window; that request runs the agent once.
+            typing?.stop();
+            return Response.json({ ok: true, merged: true, sessionId: dispatch.sessionId });
+          }
           const result = await runConfiguredAgent({
             sessionId: dispatch.sessionId,
             userMessage: debouncedTelegramText,
@@ -2809,9 +2823,17 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           });
           typing?.stop();
           await memoryService.captureSessionSummary(dispatch.sessionId, result.session.messages);
-          // Send the agent response back to the Telegram chat
+          // Reply through the shared delivery helper (activity log + gateway
+          // events) with the platform retry policy, like GatewayRunner does,
+          // instead of a single fire-and-forget send.
           if (telegramToken && chatId && result.finalResponse) {
-            await sendTelegramMessage(telegramToken, chatId, result.finalResponse, { parseMode: 'Markdown' });
+            const delivery = await executeWithRetry(
+              () => deliverToGateway({ platform: 'telegram', config: { token: telegramToken, chatId } }, result.finalResponse),
+              buildGatewayRetryPolicy('telegram'),
+            );
+            if (!delivery.ok) {
+              log.warn('Telegram webhook reply delivery failed', { component: 'gateway', attempts: delivery.attempts, error: delivery.lastError });
+            }
           }
           return Response.json(result);
         } catch (err: unknown) {
@@ -2873,6 +2895,10 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           const debouncedSlackText = await gatewayDebouncer.debounce(
             'slack', dispatch.payload.userId ?? 'unknown', dispatch.payload.workspaceId ?? 'unknown', dispatch.payload.userMessage
           );
+          if (isDebounceMerged(debouncedSlackText)) {
+            // Folded into a newer message's window; that request runs the agent once.
+            return Response.json({ ok: true, merged: true, sessionId: dispatch.sessionId });
+          }
           const result = await runConfiguredAgent({
             sessionId: dispatch.sessionId,
             userMessage: debouncedSlackText,
@@ -2920,6 +2946,10 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           const debouncedWhatsAppText = await gatewayDebouncer.debounce(
             'whatsapp', dispatch.payload.userId ?? 'unknown', dispatch.payload.workspaceId ?? 'unknown', dispatch.payload.userMessage
           );
+          if (isDebounceMerged(debouncedWhatsAppText)) {
+            // Folded into a newer message's window; that request runs the agent once.
+            return Response.json({ ok: true, merged: true, sessionId: dispatch.sessionId });
+          }
           const result = await runConfiguredAgent({
             sessionId: dispatch.sessionId,
             userMessage: debouncedWhatsAppText,
@@ -2967,6 +2997,10 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           const debouncedSignalText = await gatewayDebouncer.debounce(
             'signal', dispatch.payload.userId ?? 'unknown', dispatch.payload.workspaceId ?? 'unknown', dispatch.payload.userMessage
           );
+          if (isDebounceMerged(debouncedSignalText)) {
+            // Folded into a newer message's window; that request runs the agent once.
+            return Response.json({ ok: true, merged: true, sessionId: dispatch.sessionId });
+          }
           const result = await runConfiguredAgent({
             sessionId: dispatch.sessionId,
             userMessage: debouncedSignalText,
@@ -3014,6 +3048,10 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           const debouncedEmailText = await gatewayDebouncer.debounce(
             'email', dispatch.payload.userId ?? 'unknown', dispatch.payload.workspaceId ?? 'unknown', dispatch.payload.userMessage
           );
+          if (isDebounceMerged(debouncedEmailText)) {
+            // Folded into a newer message's window; that request runs the agent once.
+            return Response.json({ ok: true, merged: true, sessionId: dispatch.sessionId });
+          }
           const result = await runConfiguredAgent({
             sessionId: dispatch.sessionId,
             userMessage: debouncedEmailText,
@@ -3061,6 +3099,10 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           const debouncedMatrixText = await gatewayDebouncer.debounce(
             'matrix', dispatch.payload.userId ?? 'unknown', dispatch.payload.workspaceId ?? 'unknown', dispatch.payload.userMessage
           );
+          if (isDebounceMerged(debouncedMatrixText)) {
+            // Folded into a newer message's window; that request runs the agent once.
+            return Response.json({ ok: true, merged: true, sessionId: dispatch.sessionId });
+          }
           const result = await runConfiguredAgent({
             sessionId: dispatch.sessionId,
             userMessage: debouncedMatrixText,
@@ -3108,6 +3150,10 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           const debouncedSmsText = await gatewayDebouncer.debounce(
             'sms', dispatch.payload.userId ?? 'unknown', dispatch.payload.workspaceId ?? 'unknown', dispatch.payload.userMessage
           );
+          if (isDebounceMerged(debouncedSmsText)) {
+            // Folded into a newer message's window; that request runs the agent once.
+            return Response.json({ ok: true, merged: true, sessionId: dispatch.sessionId });
+          }
           const result = await runConfiguredAgent({
             sessionId: dispatch.sessionId,
             userMessage: debouncedSmsText,

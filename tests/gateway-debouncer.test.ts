@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { GatewayDebouncer } from '../packages/runtime-node/src/index.js';
+import { isDebounceMerged } from '../packages/runtime-node/src/runtime-support.js';
 
 describe('GatewayDebouncer', () => {
   beforeEach(() => {
@@ -88,5 +89,51 @@ describe('GatewayDebouncer', () => {
     vi.advanceTimersByTime(1);
     const result = await promise;
     expect(result).toBe('test');
+  });
+});
+
+describe('GatewayDebouncer leader election', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('resolves superseded callers with the merged marker and only the last caller with text', async () => {
+    const debouncer = new GatewayDebouncer(500);
+    const outcomes: unknown[] = [];
+    const p1 = debouncer.debounce('telegram', 'u1', 'c1', 'one').then((r) => { outcomes.push(['p1', r]); return r; });
+    const p2 = debouncer.debounce('telegram', 'u1', 'c1', 'two').then((r) => { outcomes.push(['p2', r]); return r; });
+    const p3 = debouncer.debounce('telegram', 'u1', 'c1', 'three').then((r) => { outcomes.push(['p3', r]); return r; });
+
+    // Followers are released as soon as a newer message takes over, before the window ends.
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(outcomes).toEqual([['p1', { merged: true }], ['p2', { merged: true }]]);
+
+    vi.advanceTimersByTime(500);
+    const results = await Promise.all([p1, p2, p3]);
+    expect(results.map((r) => isDebounceMerged(r))).toEqual([true, true, false]);
+    expect(results[2]).toBe('one\ntwo\nthree');
+    expect(debouncer.pendingCount).toBe(0);
+  });
+
+  it('never leaves the first caller pending when three or more messages merge', async () => {
+    const debouncer = new GatewayDebouncer(100);
+    const promises = ['a', 'b', 'c', 'd'].map((t) => debouncer.debounce('slack', 'u', 'c', t));
+    vi.advanceTimersByTime(100);
+    const settled = await Promise.all(promises);
+    expect(settled.filter((r) => typeof r === 'string')).toEqual(['a\nb\nc\nd']);
+  });
+
+  it('flush resolves only the current leader with the accumulated text', async () => {
+    const debouncer = new GatewayDebouncer(10_000);
+    const first = debouncer.debounce('discord', 'u', 'c', 'x');
+    const second = debouncer.debounce('discord', 'u', 'c', 'y');
+    expect(debouncer.flush()).toBe(1);
+    await expect(first).resolves.toEqual({ merged: true });
+    await expect(second).resolves.toBe('x\ny');
   });
 });

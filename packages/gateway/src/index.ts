@@ -414,14 +414,34 @@ export interface AccessDecision {
 
 const PAIRING_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // No O/0/I/1
 
-export function generatePairingCode(length = 8): string {
-  let code = '';
-  const array = new Uint8Array(length);
-  crypto.getRandomValues(array);
-  for (const byte of array) {
-    code += PAIRING_ALPHABET[byte % PAIRING_ALPHABET.length];
+/**
+ * Uniformly pick `length` characters from `alphabet` using rejection
+ * sampling: bytes at or above the largest multiple of the alphabet size are
+ * discarded, so `byte % size` carries no modulo bias for any alphabet size
+ * up to 256 (the 32-char pairing alphabet divides 256, but this keeps the
+ * distribution uniform if the alphabet ever changes).
+ */
+export function randomStringFromAlphabet(length: number, alphabet: string): string {
+  const size = alphabet.length;
+  if (size === 0 || size > 256) {
+    throw new RangeError('Alphabet must contain between 1 and 256 characters.');
   }
-  return code;
+  const limit = 256 - (256 % size);
+  let out = '';
+  const buffer = new Uint8Array(Math.max(16, length * 2));
+  while (out.length < length) {
+    crypto.getRandomValues(buffer);
+    for (const byte of buffer) {
+      if (byte >= limit) continue;
+      out += alphabet[byte % size];
+      if (out.length === length) break;
+    }
+  }
+  return out;
+}
+
+export function generatePairingCode(length = 8): string {
+  return randomStringFromAlphabet(length, PAIRING_ALPHABET);
 }
 
 export function createDefaultAccessPolicy(): ChannelAccessPolicy {
@@ -514,9 +534,16 @@ export function approvePairing(
   code: string,
   policy: ChannelAccessPolicy
 ): { approved: boolean; senderId?: string; platform?: GatewayPlatform } {
+  const wanted = code.trim().toUpperCase();
+  const now = Date.now();
   for (const [key, challenge] of pendingPairings) {
-    if (challenge.code === code.toUpperCase()) {
+    if (challenge.code === wanted) {
       pendingPairings.delete(key);
+      // An expired challenge must not grant access, even if the caller's
+      // map was not pruned (the runtime prunes on read; other callers may not).
+      if (new Date(challenge.expiresAt).getTime() <= now) {
+        return { approved: false };
+      }
       if (!policy.allowlist.includes(challenge.senderId)) {
         policy.allowlist.push(challenge.senderId);
       }
@@ -635,77 +662,30 @@ export interface TelegramWebhookRouteResult {
   message?: NormalizedInboundMessage;
 }
 
-export interface TelegramWebhookDispatch {
+/**
+ * Result of turning a platform webhook payload into an agent run request:
+ * the gateway session key plus the agent-loop input. All platforms share this
+ * shape; the per-platform names below are kept as aliases for compatibility.
+ */
+export interface GatewayDispatch<TPayload extends GatewayDispatchPayload = GatewayDispatchPayload> {
   sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
+  payload: TPayload;
 }
 
-export interface DiscordDispatch {
-  sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
+export interface GatewayDispatchPayload {
+  userMessage: string;
+  userId?: string;
+  workspaceId?: string;
 }
 
-export interface SlackDispatch {
-  sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
-}
-
-export interface WhatsAppDispatch {
-  sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
-}
-
-export interface SignalDispatch {
-  sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
-}
-
-export interface EmailDispatch {
-  sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
-}
-
-export interface MatrixDispatch {
-  sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
-}
-
-export interface SmsDispatch {
-  sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
-}
+export type TelegramWebhookDispatch = GatewayDispatch;
+export type DiscordDispatch = GatewayDispatch;
+export type SlackDispatch = GatewayDispatch;
+export type WhatsAppDispatch = GatewayDispatch;
+export type SignalDispatch = GatewayDispatch;
+export type EmailDispatch = GatewayDispatch;
+export type MatrixDispatch = GatewayDispatch;
+export type SmsDispatch = GatewayDispatch;
 
 export interface GatewayRetryPolicy {
   maxAttempts: number;
@@ -2294,6 +2274,7 @@ export {
   type ChannelAdapter,
   type ChannelAccessResult,
   type NormalizedChannelMessage,
+  toNormalizedInboundMessage,
   type Attachment,
   type OutgoingMessage,
   telegramChannel,

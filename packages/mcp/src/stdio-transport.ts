@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { NdjsonLineSplitter, classifyJsonRpcMessage, jsonRpcError, jsonRpcResult, JsonRpcErrorCode } from '@crowclaw/shared';
 import type {
   McpTransport,
   McpCallResult,
@@ -58,7 +59,7 @@ export class McpJsonRpcStdioTransport implements McpTransport {
   private childProcess: ChildProcess | null = null;
   private nextId = 1;
   private pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
-  private buffer = '';
+  private splitter = new NdjsonLineSplitter();
   private connected = false;
   private readonly config: McpStdioServerConfig;
   private readonly requestTimeoutMs: number;
@@ -106,8 +107,13 @@ export class McpJsonRpcStdioTransport implements McpTransport {
       cwd: this.config.cwd,
     });
 
+    // Fresh framing state per process: a partial line left by a crashed
+    // server must not be glued onto the reconnected server's first message.
+    this.splitter = new NdjsonLineSplitter();
     this.childProcess.stdout!.on('data', (chunk: Buffer) => {
-      this.handleData(chunk.toString('utf-8'));
+      // Pass bytes, not chunk.toString(): decoding each chunk separately
+      // corrupted multi-byte UTF-8 characters split across chunks.
+      this.handleData(chunk);
     });
 
     this.childProcess.stderr!.on('data', (chunk: Buffer) => {
@@ -301,29 +307,39 @@ export class McpJsonRpcStdioTransport implements McpTransport {
     this.childProcess.stdin.write(JSON.stringify(notification) + '\n');
   }
 
-  private handleData(data: string): void {
-    this.buffer += data;
-    const lines = this.buffer.split('\n');
-    // Keep the last incomplete line in the buffer
-    this.buffer = lines.pop() ?? '';
-
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) {
-        continue;
-      }
+  private handleData(data: string | Uint8Array): void {
+    for (const line of this.splitter.push(data)) {
+      let parsed: unknown;
       try {
-        const message = JSON.parse(trimmed) as JsonRpcResponse;
-        this.handleMessage(message);
+        parsed = JSON.parse(line);
       } catch {
         // Ignore non-JSON lines (e.g. server debug output)
+        continue;
       }
+      this.handleMessage(parsed);
     }
   }
 
-  private handleMessage(message: JsonRpcResponse): void {
-    if (message.id === undefined || message.id === null) {
-      // Server notification — no pending handler
+  private handleMessage(value: unknown): void {
+    const classified = classifyJsonRpcMessage(value);
+    if (classified.kind === 'request') {
+      // Server-initiated requests carry their own id space; they used to be
+      // looked up in `pending` and could settle one of our requests with an
+      // undefined result. Answer them instead: MCP requires a `ping` reply,
+      // and anything else this client does not implement gets -32601.
+      const { id, method } = classified.message;
+      this.writeMessage(method === 'ping'
+        ? jsonRpcResult(id, {})
+        : jsonRpcError(id, JsonRpcErrorCode.MethodNotFound, `Method not supported by client: ${method}`));
+      return;
+    }
+    if (classified.kind !== 'response') {
+      // Server notifications and malformed objects have no pending handler.
+      return;
+    }
+
+    const message = classified.message as JsonRpcResponse;
+    if (typeof message.id !== 'number') {
       return;
     }
 
@@ -342,6 +358,11 @@ export class McpJsonRpcStdioTransport implements McpTransport {
     } else {
       pending.resolve(message.result);
     }
+  }
+
+  private writeMessage(message: unknown): void {
+    if (!this.childProcess?.stdin?.writable) return;
+    this.childProcess.stdin.write(JSON.stringify(message) + '\n');
   }
 
   private rejectAllPending(error: Error): void {
