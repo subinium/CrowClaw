@@ -305,8 +305,8 @@ describe('Dashboard HTML contains CRUD UI elements', () => {
     expect(DASHBOARD_HTML).toContain('Import');
   });
 
-  it('contains skill management in crowclaw-agent-view', () => {
-    expect(DASHBOARD_HTML).toContain('crowclaw-agent-view');
+  it('contains skill management in crowclaw-settings-view', () => {
+    expect(DASHBOARD_HTML).toContain('crowclaw-settings-view');
   });
 
   it('contains skills API endpoint', () => {

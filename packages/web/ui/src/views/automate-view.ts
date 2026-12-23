@@ -1,6 +1,6 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
-import { cardStyles, tagStyles, formStyles, sectionStyles } from '../lib/shared-styles.js';
+import { baseStyles, cardStyles, tagStyles, formStyles, sectionStyles } from '../lib/shared-styles.js';
 import { api } from '../lib/api.js';
 import { showToast } from '../components/toast.js';
 // v0.8.1 #244 #246 — primitive component library: register custom elements
@@ -135,6 +135,7 @@ const formatDuration = (ms: number): string => {
 @customElement('crowclaw-automate-view')
 export class AutomateView extends LitElement {
   static styles = [
+    baseStyles,
     cardStyles,
     tagStyles,
     formStyles,
@@ -150,14 +151,14 @@ export class AutomateView extends LitElement {
       .view-header {
         padding: var(--sp-5) var(--sp-8) 0;
         flex-shrink: 0;
-        background: linear-gradient(180deg, rgba(224, 85, 69, 0.02) 0%, transparent 100%);
+        background: linear-gradient(180deg, var(--accent-soft) 0%, transparent 100%);
       }
 
       .view-header h2 {
         font-size: var(--text-xl);
-        font-weight: 600;
+        font-weight: var(--weight-semibold);
         letter-spacing: -0.01em;
-        background: linear-gradient(90deg, var(--text-primary) 0%, var(--text-secondary) 100%);
+        background: linear-gradient(90deg, var(--text) 0%, var(--text-muted) 100%);
         -webkit-background-clip: text;
         -webkit-text-fill-color: transparent;
         background-clip: text;
@@ -166,7 +167,7 @@ export class AutomateView extends LitElement {
       .view-header p {
         font-size: var(--text-xs);
         color: var(--text-muted);
-        font-weight: 500;
+        font-weight: var(--weight-medium);
         margin-top: 1px;
       }
 
@@ -189,8 +190,8 @@ export class AutomateView extends LitElement {
         align-items: center;
         gap: var(--sp-2);
         font-size: var(--text-sm);
-        color: var(--text-secondary);
-        font-weight: 500;
+        color: var(--text-muted);
+        font-weight: var(--weight-medium);
       }
 
       .sched-bar-actions {
@@ -216,8 +217,8 @@ export class AutomateView extends LitElement {
       }
 
       .job-card:hover {
-        border-color: rgba(255, 255, 255, 0.14);
-        background: var(--bg-card-hover);
+        border-color: var(--border-strong);
+        background: var(--surface-2);
       }
 
       .job-card-header {
@@ -229,8 +230,8 @@ export class AutomateView extends LitElement {
 
       .job-name {
         font-size: var(--text-sm);
-        font-weight: 600;
-        color: var(--text-primary);
+        font-weight: var(--weight-semibold);
+        color: var(--text);
         flex: 1;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -258,11 +259,11 @@ export class AutomateView extends LitElement {
 
       .job-meta-label {
         color: var(--text-muted);
-        font-weight: 500;
+        font-weight: var(--weight-medium);
       }
 
       .job-meta-value {
-        color: var(--text-primary);
+        color: var(--text);
         font-family: var(--font-mono);
       }
 
@@ -270,15 +271,15 @@ export class AutomateView extends LitElement {
       .form-overlay {
         position: fixed;
         inset: 0;
-        background: var(--bg-overlay);
+        background: var(--backdrop);
         display: flex;
         align-items: center;
         justify-content: center;
-        z-index: 100;
+        z-index: var(--z-modal);
       }
 
       .form-panel {
-        background: var(--bg-secondary);
+        background: var(--surface-1);
         border: 1px solid var(--border);
         padding: var(--sp-6);
         width: 520px;
@@ -290,8 +291,8 @@ export class AutomateView extends LitElement {
 
       .form-title {
         font-size: var(--text-lg);
-        font-weight: 600;
-        color: var(--text-primary);
+        font-weight: var(--weight-semibold);
+        color: var(--text);
         margin-bottom: var(--sp-5);
       }
 
@@ -325,7 +326,7 @@ export class AutomateView extends LitElement {
         gap: var(--sp-2);
         cursor: pointer;
         font-size: var(--text-sm);
-        color: var(--text-primary);
+        color: var(--text);
       }
 
       .radio-option input[type="radio"] {
@@ -350,35 +351,18 @@ export class AutomateView extends LitElement {
         border-radius: var(--radius-sm);
         cursor: pointer;
         font-size: var(--text-xs);
-        color: var(--text-secondary);
+        color: var(--text-muted);
         transition: border-color var(--duration-fast), color var(--duration-fast);
       }
 
       .checkbox-option:hover {
-        border-color: rgba(255, 255, 255, 0.15);
-        color: var(--text-primary);
+        border-color: var(--border-strong);
+        color: var(--text);
       }
 
       .checkbox-option input[type="checkbox"] {
         accent-color: var(--accent);
         cursor: pointer;
-      }
-
-      .form-select {
-        width: 100%;
-        padding: var(--sp-2) var(--sp-3);
-        border: 1px solid var(--border);
-        background: var(--bg-input);
-        color: var(--text-primary);
-        font-size: var(--text-sm);
-        font-family: 'Inter', 'Noto Sans KR', var(--font-sans);
-        outline: none;
-        border-radius: var(--radius-sm);
-        transition: border-color var(--duration-fast);
-      }
-
-      .form-select:focus {
-        border-color: var(--accent);
       }
 
       /* History table */
@@ -390,7 +374,7 @@ export class AutomateView extends LitElement {
       .history-table th {
         text-align: left;
         font-size: var(--text-xs);
-        font-weight: 600;
+        font-weight: var(--weight-semibold);
         text-transform: uppercase;
         letter-spacing: 0.8px;
         color: var(--text-muted);
@@ -400,7 +384,7 @@ export class AutomateView extends LitElement {
 
       .history-table td {
         font-size: var(--text-sm);
-        color: var(--text-primary);
+        color: var(--text);
         padding: var(--sp-3);
         border-bottom: 1px solid var(--border);
         vertical-align: top;
@@ -412,13 +396,13 @@ export class AutomateView extends LitElement {
       }
 
       .history-row:hover {
-        background: var(--bg-card-hover);
+        background: var(--surface-2);
       }
 
       .output-preview {
         font-family: var(--font-mono);
         font-size: var(--text-xs);
-        color: var(--text-secondary);
+        color: var(--text-muted);
         max-width: 300px;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -428,12 +412,12 @@ export class AutomateView extends LitElement {
       .output-expanded {
         display: none;
         padding: var(--sp-3);
-        background: rgba(0, 0, 0, 0.2);
+        background: var(--surface-inset);
         border: 1px solid var(--border);
         border-top: none;
         font-family: var(--font-mono);
         font-size: var(--text-xs);
-        color: var(--text-secondary);
+        color: var(--text-muted);
         white-space: pre-wrap;
         word-break: break-all;
         max-height: 250px;
@@ -464,16 +448,16 @@ export class AutomateView extends LitElement {
         gap: var(--sp-3);
         padding: var(--sp-3) var(--sp-4);
         margin-bottom: var(--sp-3);
-        background: rgba(255, 204, 0, 0.08);
-        border: 1px solid rgba(255, 204, 0, 0.35);
+        background: var(--warn-soft);
+        border: 1px solid var(--warn-border);
         border-radius: var(--radius-md);
       }
 
       .dormant-banner-text {
         flex: 1;
         font-size: var(--text-sm);
-        color: var(--text-primary);
-        font-weight: 500;
+        color: var(--text);
+        font-weight: var(--weight-medium);
       }
 
       /* Right-aligned action row inside a card (used by draft cards) */
@@ -527,15 +511,15 @@ export class AutomateView extends LitElement {
         align-items: center;
         gap: var(--sp-1);
         font-size: var(--text-xs);
-        font-weight: 500;
-        padding: 2px 6px;
+        font-weight: var(--weight-medium);
+        padding: var(--sp-0-5) var(--sp-1-5);
         border-radius: var(--radius-sm);
         margin-top: var(--sp-1);
       }
 
       .badge.ok {
-        background: rgba(48, 209, 88, 0.12);
-        border: 1px solid rgba(48, 209, 88, 0.35);
+        background: var(--success-soft);
+        border: 1px solid var(--success-border);
         color: var(--success);
       }
 
@@ -544,10 +528,10 @@ export class AutomateView extends LitElement {
       .stage-pill {
         display: inline-flex;
         align-items: center;
-        gap: 4px;
-        padding: 1px 8px;
-        font-size: 9px;
-        font-weight: 700;
+        gap: var(--sp-1);
+        padding: 1px var(--sp-2);
+        font-size: var(--text-2xs);
+        font-weight: var(--weight-bold);
         letter-spacing: 0.4px;
         text-transform: uppercase;
         border-radius: var(--radius-sm);
@@ -556,7 +540,7 @@ export class AutomateView extends LitElement {
       }
 
       .stage-pill.captured {
-        color: var(--text-secondary);
+        color: var(--text-muted);
         background: var(--surface-1);
         border-color: var(--border);
       }
@@ -564,19 +548,19 @@ export class AutomateView extends LitElement {
       .stage-pill.reviewed {
         color: var(--accent);
         background: var(--accent-soft);
-        border-color: rgba(91, 141, 239, 0.35);
+        border-color: var(--accent-border);
       }
 
       .stage-pill.published {
         color: var(--success);
-        background: rgba(48, 209, 88, 0.1);
-        border-color: rgba(48, 209, 88, 0.35);
+        background: var(--success-soft);
+        border-color: var(--success-border);
       }
 
       .stage-pill.rejected {
         color: var(--error);
-        background: rgba(255, 69, 58, 0.1);
-        border-color: rgba(255, 69, 58, 0.35);
+        background: var(--error-soft);
+        border-color: var(--error-border);
       }
 
       /* Loop diagram — four nodes laid out horizontally with arrows. */
@@ -595,7 +579,7 @@ export class AutomateView extends LitElement {
         letter-spacing: 0.8px;
         color: var(--text-muted);
         margin-bottom: var(--sp-3);
-        font-weight: 600;
+        font-weight: var(--weight-semibold);
       }
 
       .loop-diagram {
@@ -607,19 +591,19 @@ export class AutomateView extends LitElement {
 
       .loop-node text.label {
         font-family: var(--font-mono);
-        font-size: 10px;
-        font-weight: 700;
+        font-size: var(--text-2xs);
+        font-weight: var(--weight-bold);
         text-transform: uppercase;
         letter-spacing: 0.4px;
-        fill: var(--text-primary);
+        fill: var(--text);
         text-anchor: middle;
         dominant-baseline: middle;
       }
 
       .loop-node text.count {
         font-family: var(--font-mono);
-        font-size: 16px;
-        font-weight: 700;
+        font-size: var(--text-lg);
+        font-weight: var(--weight-bold);
         text-anchor: middle;
         dominant-baseline: middle;
       }
@@ -630,13 +614,13 @@ export class AutomateView extends LitElement {
         ry: 6;
       }
 
-      .loop-node.captured rect { fill: var(--surface-2, rgba(255,255,255,0.04)); stroke: var(--border, rgba(255,255,255,0.12)); }
-      .loop-node.captured text.count { fill: var(--text-secondary); }
-      .loop-node.reviewed rect { fill: rgba(91, 141, 239, 0.1); stroke: rgba(91, 141, 239, 0.35); }
+      .loop-node.captured rect { fill: var(--surface-2); stroke: var(--border); }
+      .loop-node.captured text.count { fill: var(--text-muted); }
+      .loop-node.reviewed rect { fill: var(--accent-soft); stroke: var(--accent-border); }
       .loop-node.reviewed text.count { fill: var(--accent); }
-      .loop-node.published rect { fill: rgba(48, 209, 88, 0.1); stroke: rgba(48, 209, 88, 0.4); }
+      .loop-node.published rect { fill: var(--success-soft); stroke: var(--success-border); }
       .loop-node.published text.count { fill: var(--success); }
-      .loop-node.rejected rect { fill: rgba(255, 69, 58, 0.1); stroke: rgba(255, 69, 58, 0.4); }
+      .loop-node.rejected rect { fill: var(--error-soft); stroke: var(--error-border); }
       .loop-node.rejected text.count { fill: var(--error); }
 
       .loop-arrow {
@@ -668,7 +652,7 @@ export class AutomateView extends LitElement {
       .metrics-table th {
         text-align: left;
         font-size: var(--text-xs);
-        font-weight: 600;
+        font-weight: var(--weight-semibold);
         text-transform: uppercase;
         letter-spacing: 0.8px;
         color: var(--text-muted);
@@ -678,7 +662,7 @@ export class AutomateView extends LitElement {
 
       .metrics-table td {
         font-size: var(--text-sm);
-        color: var(--text-primary);
+        color: var(--text);
         padding: var(--sp-2) var(--sp-3);
         border-bottom: 1px solid var(--border);
         vertical-align: middle;
@@ -692,7 +676,7 @@ export class AutomateView extends LitElement {
       .metrics-table .slug {
         font-family: var(--font-mono);
         font-size: var(--text-xs);
-        color: var(--text-secondary);
+        color: var(--text-muted);
       }
 
       .metrics-empty {
@@ -711,16 +695,16 @@ export class AutomateView extends LitElement {
       .stage-count-chip {
         font-family: var(--font-mono);
         font-size: var(--text-xs);
-        padding: 4px var(--sp-2);
+        padding: var(--sp-1) var(--sp-2);
         border-radius: var(--radius-sm);
         background: var(--surface-1);
         border: 1px solid var(--border);
-        color: var(--text-secondary);
+        color: var(--text-muted);
       }
 
       .stage-count-chip strong {
-        color: var(--text-primary);
-        font-weight: 700;
+        color: var(--text);
+        font-weight: var(--weight-bold);
       }
     `,
   ];

@@ -14,19 +14,20 @@
 
 import { LitElement, html, css } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 
 const SHARED_STYLES = css`
   :host {
     display: block;
-    --cc-skel-base: var(--surface-2, rgba(255, 255, 255, 0.04));
-    --cc-skel-hi: var(--surface-1, rgba(255, 255, 255, 0.08));
+    --cc-skel-base: var(--tint-strong);
+    --cc-skel-hi: var(--tint-hover);
   }
 
   .skel {
     position: relative;
     background: var(--cc-skel-base);
     overflow: hidden;
-    border-radius: var(--radius-sm, 6px);
+    border-radius: var(--radius-sm);
   }
 
   .skel::after {
@@ -61,6 +62,7 @@ const SHARED_STYLES = css`
 @customElement('crowclaw-skeleton-line')
 export class CrowClawSkeletonLine extends LitElement {
   static styles = [
+    baseStyles,
     SHARED_STYLES,
     css`
       .line {
@@ -100,16 +102,17 @@ export class CrowClawSkeletonLine extends LitElement {
 @customElement('crowclaw-skeleton-card')
 export class CrowClawSkeletonCard extends LitElement {
   static styles = [
+    baseStyles,
     SHARED_STYLES,
     css`
       .card {
-        padding: var(--sp-4, 16px);
-        border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-        border-radius: var(--radius-md, 8px);
-        background: var(--surface-1, var(--bg-secondary, transparent));
+        padding: var(--sp-4);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        background: var(--surface-1);
         display: flex;
         flex-direction: column;
-        gap: var(--sp-2, 8px);
+        gap: var(--sp-2);
       }
       .row {
         height: 0.85em;
@@ -145,12 +148,13 @@ export class CrowClawSkeletonCard extends LitElement {
 @customElement('crowclaw-skeleton-list')
 export class CrowClawSkeletonList extends LitElement {
   static styles = [
+    baseStyles,
     SHARED_STYLES,
     css`
       .list {
         display: flex;
         flex-direction: column;
-        gap: var(--sp-3, 12px);
+        gap: var(--sp-3);
       }
       .row {
         height: 1em;

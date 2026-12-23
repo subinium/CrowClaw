@@ -21,6 +21,7 @@
 
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, state, query } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 import { api } from '../lib/api.js';
 import {
   aggregateResults,
@@ -83,6 +84,8 @@ const PALETTE_ONLY_ACTIONS: ActionLike[] = [
   { id: 'toggle-scheduler', label: 'Toggle scheduler',  hint: 'Pause or resume background jobs' },
   { id: 'switch-persona',   label: 'Switch persona',    hint: 'Pick a different agent persona' },
   { id: 'switch-preset',    label: 'Switch preset',     hint: 'Apply a config preset' },
+  { id: 'goto-design',      label: 'Open design system', hint: 'Tokens and component reference' },
+  { id: 'toggle-theme',     label: 'Toggle light/dark theme', hint: 'Switch the dashboard color scheme' },
 ];
 
 // Lazy getter so the SHORTCUTS import is dereferenced AFTER both modules have
@@ -125,10 +128,10 @@ const SOURCE_LABEL: Record<CommandSource, string> = {
 
 @customElement('crowclaw-command-palette')
 export class CrowClawCommandPalette extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: contents;
-      font-family: 'Inter', 'Noto Sans KR', var(--font-sans, -apple-system, sans-serif);
+      font-family: var(--font-sans);
     }
 
     .overlay {
@@ -136,12 +139,12 @@ export class CrowClawCommandPalette extends LitElement {
          (no glass surfaces). The bg-overlay token carries the contrast. */
       position: fixed;
       inset: 0;
-      z-index: 1500;
+      z-index: var(--z-palette);
       display: none;
       align-items: flex-start;
       justify-content: center;
       padding-top: 14vh;
-      background: var(--bg-overlay, rgba(0, 0, 0, 0.55));
+      background: var(--backdrop);
     }
     .overlay.on { display: flex; }
 
@@ -150,25 +153,26 @@ export class CrowClawCommandPalette extends LitElement {
       max-height: 70vh;
       display: flex;
       flex-direction: column;
-      background: var(--bg-secondary, #13131a);
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.10));
-      border-radius: var(--radius-lg, 12px);
-      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-lg);
       overflow: hidden;
     }
 
     .input-wrap {
       display: flex;
       align-items: center;
-      gap: var(--sp-3, 12px);
-      padding: var(--sp-4, 16px) var(--sp-5, 20px);
-      border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+      gap: var(--sp-3);
+      padding: var(--sp-4) var(--sp-5);
+      border-bottom: 1px solid var(--border);
     }
+    .input-wrap:focus-within { box-shadow: inset 0 -2px 0 var(--accent); }
 
     .input-icon {
-      color: var(--text-muted, #6e6e76);
-      font-size: 13px;
-      font-family: var(--font-mono, ui-monospace, monospace);
+      color: var(--text-muted);
+      font-size: var(--text-sm);
+      font-family: var(--font-mono);
     }
 
     .input {
@@ -176,38 +180,38 @@ export class CrowClawCommandPalette extends LitElement {
       background: transparent;
       border: none;
       outline: none;
-      color: var(--text-primary, #ededef);
-      font-size: 15px;
+      color: var(--text);
+      font-size: var(--text-lg);
       font-family: inherit;
     }
-    .input::placeholder { color: var(--text-muted, #6e6e76); }
+    .input::placeholder { color: var(--text-muted); }
 
     .kbd {
       display: inline-flex;
       align-items: center;
-      padding: 2px 6px;
-      font-size: 10px;
-      font-family: var(--font-mono, ui-monospace, monospace);
-      color: var(--text-muted, #6e6e76);
-      background: var(--surface-1, rgba(255, 255, 255, 0.04));
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      border-radius: 4px;
+      padding: var(--sp-0-5) var(--sp-1-5);
+      font-size: var(--text-2xs);
+      font-family: var(--font-mono);
+      color: var(--text-muted);
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xs);
     }
 
     .tabs {
       display: flex;
       gap: 0;
-      padding: 0 var(--sp-3, 12px);
-      border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.06));
+      padding: 0 var(--sp-3);
+      border-bottom: 1px solid var(--border);
       flex-shrink: 0;
     }
     .tab {
-      padding: 8px 12px;
-      font-size: 11px;
-      font-weight: 500;
+      padding: var(--sp-2) var(--sp-3);
+      font-size: var(--text-xs);
+      font-weight: var(--weight-medium);
       text-transform: uppercase;
       letter-spacing: 0.6px;
-      color: var(--text-muted, #6e6e76);
+      color: var(--text-muted);
       cursor: pointer;
       border: none;
       background: transparent;
@@ -215,37 +219,37 @@ export class CrowClawCommandPalette extends LitElement {
       font-family: inherit;
     }
     .tab.active {
-      color: var(--accent, #5b8def);
-      border-bottom-color: var(--accent, #5b8def);
+      color: var(--accent);
+      border-bottom-color: var(--accent);
     }
     .tab .count {
-      margin-left: 6px;
-      font-size: 10px;
+      margin-left: var(--sp-1-5);
+      font-size: var(--text-2xs);
       opacity: 0.7;
     }
 
     .list {
       flex: 1;
       overflow-y: auto;
-      padding: var(--sp-2, 8px) 0;
+      padding: var(--sp-2) 0;
     }
     .list::-webkit-scrollbar { width: 6px; }
     .list::-webkit-scrollbar-thumb {
-      background: rgba(255, 255, 255, 0.08);
-      border-radius: 4px;
+      background: var(--tint-strong);
+      border-radius: var(--radius-xs);
     }
 
     .row {
       display: flex;
       align-items: center;
-      gap: var(--sp-3, 12px);
-      padding: 8px var(--sp-5, 20px);
+      gap: var(--sp-3);
+      padding: var(--sp-2) var(--sp-5);
       cursor: pointer;
       border-left: 2px solid transparent;
     }
     .row.active {
-      background: var(--surface-1, rgba(255, 255, 255, 0.04));
-      border-left-color: var(--accent, #5b8def);
+      background: var(--surface-1);
+      border-left-color: var(--accent);
     }
     .row .ic {
       width: 18px;
@@ -253,11 +257,11 @@ export class CrowClawCommandPalette extends LitElement {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      font-size: 11px;
-      font-family: var(--font-mono, ui-monospace, monospace);
-      color: var(--text-muted, #6e6e76);
-      background: var(--surface-1, rgba(255, 255, 255, 0.04));
-      border-radius: 4px;
+      font-size: var(--text-xs);
+      font-family: var(--font-mono);
+      color: var(--text-muted);
+      background: var(--surface-1);
+      border-radius: var(--radius-xs);
       flex-shrink: 0;
     }
     .row .body {
@@ -265,44 +269,52 @@ export class CrowClawCommandPalette extends LitElement {
       min-width: 0;
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: var(--sp-0-5);
     }
     .row .title {
-      color: var(--text-primary, #ededef);
-      font-size: 13px;
+      color: var(--text);
+      font-size: var(--text-sm);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
     .row .crumb {
-      color: var(--text-muted, #6e6e76);
-      font-size: 11px;
+      color: var(--text-muted);
+      font-size: var(--text-xs);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
 
     .empty, .loading {
-      padding: var(--sp-8, 32px) var(--sp-5, 20px);
+      padding: var(--sp-8) var(--sp-5);
       text-align: center;
-      font-size: 12px;
-      color: var(--text-muted, #6e6e76);
+      font-size: var(--text-sm);
+      color: var(--text-muted);
+    }
+
+    .empty.group-label {
+      padding: var(--sp-2) var(--sp-5) var(--sp-1);
+      text-align: left;
+      font-size: var(--text-2xs);
+      letter-spacing: var(--tracking-caps);
+      text-transform: uppercase;
     }
 
     .footer {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 8px var(--sp-5, 20px);
-      border-top: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      font-size: 10px;
-      color: var(--text-muted, #6e6e76);
-      gap: var(--sp-3, 12px);
+      padding: var(--sp-2) var(--sp-5);
+      border-top: 1px solid var(--border);
+      font-size: var(--text-2xs);
+      color: var(--text-muted);
+      gap: var(--sp-3);
       flex-wrap: wrap;
       flex-shrink: 0;
     }
-    .footer .grp { display: inline-flex; align-items: center; gap: 4px; }
-  `;
+    .footer .grp { display: inline-flex; align-items: center; gap: var(--sp-1); }
+  `];
 
   /** External "is open?" flag — read by `keyboard.ts` to toggle. */
   @state() open = false;
@@ -445,11 +457,9 @@ export class CrowClawCommandPalette extends LitElement {
 
   private _fire(result: CommandResult, newTab: boolean): void {
     if (this._query.trim()) this._recent = saveRecent(this._query);
-    // v0.8.1 (#248): include a top-level `action` field when the result is an
-    // action so app.ts (Agent A5) can use the same listener path it uses for
-    // shortcut-triggered events (`detail: { action }`). For session/memory/
-    // skill rows, `action` is omitted and the listener reads `detail.result`
-    // as before — this keeps the existing palette UI shape intact.
+    // Actions carry a top-level `action` so app.ts handles palette picks and
+    // keyboard shortcuts through one listener (`detail: { action }`).
+    // Session/memory/skill rows omit it; listeners read `detail.result`.
     const detail: { result: CommandResult; newTab: boolean; action?: string } = { result, newTab };
     if (result.source === 'actions') {
       detail.action = result.id;
@@ -551,9 +561,7 @@ export class CrowClawCommandPalette extends LitElement {
 
   private _renderRecents() {
     return html`
-      <div class="empty" style="text-align:left;padding:8px var(--sp-5,20px) 4px;font-size:10px;letter-spacing:0.6px;text-transform:uppercase;">
-        Recent
-      </div>
+      <div class="empty group-label">Recent</div>
       ${this._recent.map(
         (q) => html`
           <div class="row" @click=${() => { this._query = q; this._inputEl.value = q; this._activeIndex = 0; }}>

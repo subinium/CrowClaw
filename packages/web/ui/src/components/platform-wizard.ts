@@ -28,6 +28,7 @@
 
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import { baseStyles, controlStyles } from '../lib/shared-styles.js';
 import { api } from '../lib/api.js';
 import { showToast } from './toast.js';
 import './modal.js';
@@ -197,7 +198,7 @@ interface SetWebhookResponse {
 
 @customElement('crowclaw-platform-wizard')
 export class CrowClawPlatformWizard extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, controlStyles, css`
     :host {
       display: contents;
     }
@@ -205,103 +206,94 @@ export class CrowClawPlatformWizard extends LitElement {
     .stepper {
       display: flex;
       align-items: center;
-      gap: var(--sp-2, 8px);
-      margin-bottom: var(--sp-4, 16px);
+      gap: var(--sp-2);
+      margin-bottom: var(--sp-4);
     }
 
     .stepper .pill {
       flex: 1;
       height: 4px;
       border-radius: 2px;
-      background: var(--surface-1, rgba(255, 255, 255, 0.04));
-      transition: background var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      background: var(--surface-1);
+      transition: background var(--duration-fast) var(--ease-spring);
     }
     .stepper .pill.active {
-      background: var(--accent, #5b8def);
+      background: var(--accent);
     }
     .stepper .pill.done {
-      background: var(--success, #30d158);
+      background: var(--success);
     }
 
     .step-title {
-      font-size: var(--text-base, 14px);
-      font-weight: 600;
-      color: var(--text-primary, #ededef);
-      margin: 0 0 var(--sp-2, 8px);
+      font-size: var(--text-base);
+      font-weight: var(--weight-semibold);
+      color: var(--text);
+      margin: 0 0 var(--sp-2);
     }
 
     .step-help {
-      font-size: var(--text-xs, 11px);
-      color: var(--text-secondary, #8e8e93);
-      line-height: 1.6;
-      margin-bottom: var(--sp-3, 12px);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+      line-height: var(--leading-relaxed);
+      margin-bottom: var(--sp-3);
+    }
+    .step-help.spaced {
+      margin-top: var(--sp-3);
     }
 
     .form-group {
-      margin-bottom: var(--sp-3, 12px);
+      margin-bottom: var(--sp-3);
     }
 
     .form-label {
       display: block;
-      font-size: var(--text-xs, 11px);
-      font-weight: 500;
-      color: var(--text-secondary, #8e8e93);
-      margin-bottom: var(--sp-1, 4px);
+      font-size: var(--text-xs);
+      font-weight: var(--weight-medium);
+      color: var(--text-muted);
+      margin-bottom: var(--sp-1);
     }
 
     .form-input {
-      width: 100%;
-      background: var(--surface-1, rgba(255, 255, 255, 0.04));
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      color: var(--text-primary, #ededef);
-      font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
-      font-size: var(--text-xs, 11px);
-      padding: var(--sp-2, 8px) var(--sp-3, 12px);
-      border-radius: var(--radius-sm, 6px);
-      outline: none;
-      transition: border-color var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
-    }
-
-    .form-input:focus {
-      border-color: var(--accent, #5b8def);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
     }
 
     .alert {
-      padding: var(--sp-2, 8px) var(--sp-3, 12px);
-      border-radius: var(--radius-sm, 6px);
-      font-size: var(--text-xs, 11px);
+      padding: var(--sp-2) var(--sp-3);
+      border-radius: var(--radius-sm);
+      font-size: var(--text-xs);
       line-height: 1.6;
-      margin-bottom: var(--sp-3, 12px);
+      margin-bottom: var(--sp-3);
     }
     .alert.ok {
-      color: var(--success, #30d158);
-      background: rgba(48, 209, 88, 0.08);
-      border: 1px solid rgba(48, 209, 88, 0.2);
+      color: var(--success);
+      background: var(--success-soft);
+      border: 1px solid var(--success-border);
     }
     .alert.warn {
-      color: var(--warning, #ffd60a);
-      background: rgba(255, 214, 10, 0.08);
-      border: 1px solid rgba(255, 214, 10, 0.2);
+      color: var(--warn);
+      background: var(--warn-soft);
+      border: 1px solid var(--warn-border);
     }
     .alert.err {
-      color: var(--error, #ff453a);
-      background: rgba(255, 69, 58, 0.08);
-      border: 1px solid rgba(255, 69, 58, 0.2);
+      color: var(--error);
+      background: var(--error-soft);
+      border: 1px solid var(--error-border);
     }
 
     .url-box {
       display: flex;
       align-items: center;
-      gap: var(--sp-2, 8px);
-      background: var(--surface-1, rgba(255, 255, 255, 0.04));
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      border-radius: var(--radius-sm, 6px);
-      padding: var(--sp-2, 8px) var(--sp-3, 12px);
-      font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
-      font-size: var(--text-xs, 11px);
-      color: var(--text-primary, #ededef);
+      gap: var(--sp-2);
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: var(--sp-2) var(--sp-3);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--text);
       word-break: break-all;
-      margin-bottom: var(--sp-3, 12px);
+      margin-bottom: var(--sp-3);
     }
     .url-box .url {
       flex: 1;
@@ -309,41 +301,41 @@ export class CrowClawPlatformWizard extends LitElement {
 
     .footer-actions {
       display: flex;
-      gap: var(--sp-2, 8px);
+      gap: var(--sp-2);
       justify-content: space-between;
       align-items: center;
     }
 
     .footer-actions .right {
       display: flex;
-      gap: var(--sp-2, 8px);
+      gap: var(--sp-2);
     }
 
     .identity-card {
       display: flex;
       align-items: center;
-      gap: var(--sp-2, 8px);
-      padding: var(--sp-3, 12px);
-      background: rgba(48, 209, 88, 0.08);
-      border: 1px solid rgba(48, 209, 88, 0.2);
-      border-radius: var(--radius-sm, 6px);
-      margin-bottom: var(--sp-3, 12px);
+      gap: var(--sp-2);
+      padding: var(--sp-3);
+      background: var(--success-soft);
+      border: 1px solid var(--success-border);
+      border-radius: var(--radius-sm);
+      margin-bottom: var(--sp-3);
     }
 
     .identity-card .label {
-      font-size: 9px;
+      font-size: var(--text-2xs);
       text-transform: uppercase;
       letter-spacing: 0.5px;
-      color: var(--success, #30d158);
-      font-weight: 600;
+      color: var(--success);
+      font-weight: var(--weight-semibold);
     }
 
     .identity-card .value {
-      font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
-      font-size: var(--text-sm, 13px);
-      color: var(--text-primary, #ededef);
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      color: var(--text);
     }
-  `;
+  `];
 
   /** Which platform this wizard is configuring */
   @property({ type: String })
@@ -645,7 +637,7 @@ export class CrowClawPlatformWizard extends LitElement {
         aria-label="${cfg.portalLabel}"
         @click=${() => window.open(cfg.portalUrl, '_blank', 'noopener,noreferrer')}
       >${cfg.portalLabel}</crowclaw-button>
-      <p class="step-help" style="margin-top:var(--sp-3, 12px)">
+      <p class="step-help spaced">
         Already have a token? Click Next to paste it.
       </p>
     `;

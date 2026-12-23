@@ -11,13 +11,14 @@
 
 import { LitElement, html, css } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 
 export type StatusDotStatus = 'running' | 'ok' | 'warn' | 'error' | 'idle' | 'paused';
 export type StatusDotSize = 'sm' | 'md';
 
 @customElement('crowclaw-status-dot')
 export class CrowClawStatusDot extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: inline-flex;
       align-items: center;
@@ -30,18 +31,18 @@ export class CrowClawStatusDot extends LitElement {
       display: inline-block;
       border-radius: 50%;
       position: relative;
-      background: var(--text-muted, #8e8e93);
+      background: var(--text-muted);
     }
 
     .dot.sm { width: 8px; height: 8px; }
     .dot.md { width: 10px; height: 10px; }
 
-    .dot.running { background: var(--accent, #5b8def); }
-    .dot.ok      { background: var(--success, #30d158); }
-    .dot.warn    { background: var(--warn, var(--warning, #ffd60a)); }
-    .dot.error   { background: var(--error, #ff453a); }
-    .dot.idle    { background: var(--text-muted, #8e8e93); }
-    .dot.paused  { background: var(--text-muted, #8e8e93); opacity: 0.55; }
+    .dot.running { background: var(--accent); }
+    .dot.ok      { background: var(--success); }
+    .dot.warn    { background: var(--warn); }
+    .dot.error   { background: var(--error); }
+    .dot.idle    { background: var(--text-muted); }
+    .dot.paused  { background: var(--text-muted); opacity: 0.55; }
 
     /* Pulse ring */
     .dot.pulse::after {
@@ -55,10 +56,10 @@ export class CrowClawStatusDot extends LitElement {
       animation: cc-dot-pulse 1.6s ease-out infinite;
       pointer-events: none;
     }
-    .dot.running.pulse::after { color: var(--accent, #5b8def); }
-    .dot.ok.pulse::after      { color: var(--success, #30d158); }
-    .dot.warn.pulse::after    { color: var(--warn, var(--warning, #ffd60a)); }
-    .dot.error.pulse::after   { color: var(--error, #ff453a); }
+    .dot.running.pulse::after { color: var(--accent); }
+    .dot.ok.pulse::after      { color: var(--success); }
+    .dot.warn.pulse::after    { color: var(--warn); }
+    .dot.error.pulse::after   { color: var(--error); }
 
     @keyframes cc-dot-pulse {
       0%   { transform: scale(0.7); opacity: 0.7; }
@@ -69,7 +70,7 @@ export class CrowClawStatusDot extends LitElement {
     @media (prefers-reduced-motion: reduce) {
       .dot.pulse::after { animation: none; opacity: 0; }
     }
-  `;
+  `];
 
   @property({ type: String, reflect: true })
   status: StatusDotStatus = 'idle';

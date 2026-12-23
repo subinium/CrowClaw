@@ -1,5 +1,5 @@
 /**
- * First-run setup wizard (#174 + #217).
+ * First-run setup wizard.
  *
  * Renders a 3-step horizontal stepper that walks a brand-new user through
  *
@@ -21,13 +21,15 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import {
-  buttonStyles,
+  baseStyles,
   cardStyles,
   formStyles,
   sectionStyles,
 } from '../lib/shared-styles.js';
 import { api, ApiError } from '../lib/api.js';
 import { showToast } from '../components/toast.js';
+import '../components/button.js';
+import '../components/skeleton.js';
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -183,7 +185,7 @@ export const validateApiKey = (provider: ProviderId, raw: string): string | null
 @customElement('crowclaw-onboarding')
 export class CrowClawOnboarding extends LitElement {
   static styles = [
-    buttonStyles,
+    baseStyles,
     cardStyles,
     formStyles,
     sectionStyles,
@@ -203,15 +205,15 @@ export class CrowClawOnboarding extends LitElement {
 
       .hdr h1 {
         font-size: var(--text-xl);
-        font-weight: 600;
+        font-weight: var(--weight-semibold);
         margin: 0 0 var(--sp-2);
-        color: var(--text-primary);
+        color: var(--text);
       }
 
       .hdr p {
         margin: 0;
         font-size: var(--text-sm);
-        color: var(--text-secondary);
+        color: var(--text-muted);
       }
 
       /* Stepper */
@@ -236,14 +238,14 @@ export class CrowClawOnboarding extends LitElement {
       }
 
       .step.active {
-        color: var(--text-primary);
+        color: var(--text);
         border-color: var(--accent);
         background: var(--accent-soft);
       }
 
       .step.done {
         color: var(--success);
-        border-color: rgba(48, 209, 88, 0.35);
+        border-color: var(--success-border);
       }
 
       .step .num {
@@ -256,19 +258,19 @@ export class CrowClawOnboarding extends LitElement {
         background: var(--surface-1);
         border: 1px solid var(--border);
         font-family: var(--font-mono);
-        font-size: 11px;
+        font-size: var(--text-xs);
       }
 
       .step.active .num {
-        background: var(--accent);
-        border-color: var(--accent);
-        color: #fff;
+        background: var(--accent-strong);
+        border-color: var(--accent-strong);
+        color: var(--on-accent);
       }
 
       .step.done .num {
         background: var(--success);
         border-color: var(--success);
-        color: #0a0a0c;
+        color: var(--bg);
       }
 
       .step-sep {
@@ -303,7 +305,7 @@ export class CrowClawOnboarding extends LitElement {
       }
 
       .provider-radio:hover {
-        border-color: rgba(255, 255, 255, 0.18);
+        border-color: var(--border-strong);
       }
 
       .provider-radio.sel {
@@ -315,14 +317,14 @@ export class CrowClawOnboarding extends LitElement {
 
       .provider-label {
         font-size: var(--text-sm);
-        font-weight: 600;
-        color: var(--text-primary);
-        margin-bottom: 2px;
+        font-weight: var(--weight-semibold);
+        color: var(--text);
+        margin-bottom: var(--sp-0-5);
       }
 
       .provider-desc {
         font-size: var(--text-xs);
-        color: var(--text-secondary);
+        color: var(--text-muted);
       }
 
       /* Preset cards */
@@ -342,7 +344,7 @@ export class CrowClawOnboarding extends LitElement {
       }
 
       .preset-card:hover {
-        border-color: rgba(255, 255, 255, 0.18);
+        border-color: var(--border-strong);
       }
 
       .preset-card.sel {
@@ -352,27 +354,27 @@ export class CrowClawOnboarding extends LitElement {
 
       .preset-title {
         font-size: var(--text-sm);
-        font-weight: 600;
-        color: var(--text-primary);
+        font-weight: var(--weight-semibold);
+        color: var(--text);
         margin-bottom: var(--sp-1);
       }
 
       .preset-desc {
         font-size: var(--text-xs);
-        color: var(--text-secondary);
+        color: var(--text-muted);
         margin-bottom: var(--sp-3);
       }
 
       .preset-tags {
         display: flex;
         flex-wrap: wrap;
-        gap: 4px;
+        gap: var(--sp-1);
       }
 
       .preset-tag {
         font-family: var(--font-mono);
-        font-size: 10px;
-        padding: 2px 6px;
+        font-size: var(--text-2xs);
+        padding: var(--sp-0-5) var(--sp-1-5);
         background: var(--surface-1);
         border: 1px solid var(--border);
         border-radius: var(--radius-sm);
@@ -383,7 +385,7 @@ export class CrowClawOnboarding extends LitElement {
       .chat-prompt {
         font-family: var(--font-mono);
         font-size: var(--text-sm);
-        color: var(--text-secondary);
+        color: var(--text-muted);
         background: var(--surface-1);
         border: 1px solid var(--border);
         border-radius: var(--radius-md);
@@ -394,7 +396,7 @@ export class CrowClawOnboarding extends LitElement {
       .chat-output {
         white-space: pre-wrap;
         font-size: var(--text-sm);
-        color: var(--text-primary);
+        color: var(--text);
         background: var(--surface-1);
         border: 1px solid var(--border);
         border-radius: var(--radius-md);
@@ -406,8 +408,8 @@ export class CrowClawOnboarding extends LitElement {
       .done-banner {
         font-size: var(--text-sm);
         color: var(--success);
-        background: rgba(48, 209, 88, 0.08);
-        border: 1px solid rgba(48, 209, 88, 0.2);
+        background: var(--success-soft);
+        border: 1px solid var(--success-border);
         border-radius: var(--radius-md);
         padding: var(--sp-3) var(--sp-4);
         margin-bottom: var(--sp-4);
@@ -436,7 +438,7 @@ export class CrowClawOnboarding extends LitElement {
         padding: 0;
       }
 
-      .skip:hover { color: var(--text-secondary); }
+      .skip:hover { color: var(--text); }
 
       .err {
         color: var(--error);
@@ -464,7 +466,7 @@ export class CrowClawOnboarding extends LitElement {
       .canonical-hint a {
         color: var(--accent);
         text-decoration: none;
-        font-weight: 500;
+        font-weight: var(--weight-medium);
       }
 
       .canonical-hint a:hover {
@@ -836,20 +838,18 @@ export class CrowClawOnboarding extends LitElement {
         <div class="actions">
           <button class="skip" @click=${this._skip}>I know what I'm doing — skip</button>
           <div class="actions-right">
-            <button
-              class="btn"
+            <crowclaw-button variant="secondary"
               ?disabled=${this.testingKey || this.step1Saving}
               @click=${this._testKey}
             >
               ${this.testingKey ? 'Testing…' : this.keyValidated ? 'Verified' : 'Test key'}
-            </button>
-            <button
-              class="btn btn-p"
+            </crowclaw-button>
+            <crowclaw-button variant="primary"
               ?disabled=${this.step1Saving}
               @click=${this._saveProvider}
             >
               ${this.step1Saving ? 'Saving…' : 'Continue'}
-            </button>
+            </crowclaw-button>
           </div>
         </div>
       </div>
@@ -864,11 +864,11 @@ export class CrowClawOnboarding extends LitElement {
     if (this.personasLoading && !this.personasFetched) {
       return html`
         <div class="panel">
-          <div class="preset-desc">Loading personas…</div>
+          <crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>
           <div class="actions">
             <button class="skip" @click=${this._skip}>Skip</button>
             <div class="actions-right">
-              <button class="btn" @click=${() => (this.currentStep = 1)}>Back</button>
+              <crowclaw-button variant="secondary" @click=${() => (this.currentStep = 1)}>Back</crowclaw-button>
             </div>
           </div>
         </div>
@@ -892,7 +892,7 @@ export class CrowClawOnboarding extends LitElement {
           <div class="actions">
             <button class="skip" @click=${this._skip}>Skip onboarding</button>
             <div class="actions-right">
-              <button class="btn" @click=${() => (this.currentStep = 1)}>Back</button>
+              <crowclaw-button variant="secondary" @click=${() => (this.currentStep = 1)}>Back</crowclaw-button>
             </div>
           </div>
         </div>
@@ -933,20 +933,18 @@ export class CrowClawOnboarding extends LitElement {
         <div class="actions">
           <button class="skip" @click=${this._skip}>Skip</button>
           <div class="actions-right">
-            <button
-              class="btn"
+            <crowclaw-button variant="secondary"
               ?disabled=${this.step2Saving}
               @click=${() => (this.currentStep = 1)}
             >
               Back
-            </button>
-            <button
-              class="btn btn-p"
+            </crowclaw-button>
+            <crowclaw-button variant="primary"
               ?disabled=${this.step2Saving || !this.selectedPersona}
               @click=${this._savePersona}
             >
               ${this.step2Saving ? 'Saving…' : 'Continue'}
-            </button>
+            </crowclaw-button>
           </div>
         </div>
       </div>
@@ -970,25 +968,23 @@ export class CrowClawOnboarding extends LitElement {
         <div class="actions">
           <button class="skip" @click=${this._skip}>Skip</button>
           <div class="actions-right">
-            <button
-              class="btn"
+            <crowclaw-button variant="secondary"
               ?disabled=${this.chatRunning}
               @click=${() => (this.currentStep = 2)}
             >
               Back
-            </button>
+            </crowclaw-button>
             ${this.chatComplete
               ? html`
-                  <button class="btn btn-p" @click=${this._skip}>Open dashboard</button>
+                  <crowclaw-button variant="primary" @click=${this._skip}>Open dashboard</crowclaw-button>
                 `
               : html`
-                  <button
-                    class="btn btn-p"
+                  <crowclaw-button variant="primary"
                     ?disabled=${this.chatRunning}
                     @click=${this._runFirstChat}
                   >
                     ${this.chatRunning ? 'Sending…' : 'Send'}
-                  </button>
+                  </crowclaw-button>
                 `}
           </div>
         </div>

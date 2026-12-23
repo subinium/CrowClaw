@@ -61,7 +61,7 @@ describe('harness studio wiring', () => {
     const main = read('packages/web/ui/src/main.ts');
     expect(app).toContain("'harness'");
     expect(app).toContain('<crowclaw-harness-view></crowclaw-harness-view>');
-    expect(sidebar).toContain("{ view: 'harness', label: 'Harness' }");
+    expect(sidebar).toContain("{ view: 'harness', labelKey: 'nav.harness', icon: ICONS.harness }");
     expect(main).toContain("import './views/harness-view.js';");
   });
 

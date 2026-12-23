@@ -1,8 +1,9 @@
 /**
- * v0.8.1 (#243): Markdown rendering swapped from a hand-rolled regex pipeline
- * to `marked` + `DOMPurify`. GFM tables, task lists, autolinks and footnotes
- * now Just Work. `highlight.js` is dynamically imported on the first code-block
- * render so pages with no code do not pay the ~50KB highlighter cost.
+ * Markdown rendering: `marked` (GFM) + `DOMPurify`. Code blocks render
+ * unhighlighted first; highlighting runs after mount using the curated
+ * highlight.js build in ./highlight.ts. The dynamic import below does not
+ * split the bundle (vite-plugin-singlefile inlines it); it only defers the
+ * work until a code block actually appears.
  *
  * Public surface preserved (chat-view.ts imports these names):
  *   - renderMarkdown(text: string): string
@@ -16,12 +17,12 @@ import DOMPurify from 'dompurify';
 
 // --- highlight.js lazy loader -----------------------------------------------
 
-type HljsApi = typeof import('highlight.js').default;
+type HljsApi = typeof import('./highlight.js').default;
 let hljsLoader: Promise<HljsApi> | null = null;
 
 const getHighlighter = (): Promise<HljsApi> => {
   if (!hljsLoader) {
-    hljsLoader = import('highlight.js').then((m) => m.default);
+    hljsLoader = import('./highlight.js').then((m) => m.default);
   }
   return hljsLoader;
 };

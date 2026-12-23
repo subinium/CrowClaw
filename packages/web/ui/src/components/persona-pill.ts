@@ -1,7 +1,10 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 import { api, ApiError } from '../lib/api.js';
 import { showToast } from './toast.js';
+import './modal.js';
+import './button.js';
 
 /**
  * Issue #197 — Header persona switcher.
@@ -81,38 +84,38 @@ export const personaPillLabel = (active: string | null | undefined): string => {
 
 @customElement('crowclaw-persona-pill')
 export class CrowClawPersonaPill extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: inline-flex;
       align-items: center;
       position: relative;
-      font-family: var(--font-sans, 'Inter', sans-serif);
+      font-family: var(--font-sans);
     }
 
     .pill {
       display: inline-flex;
       align-items: center;
-      gap: var(--sp-2, 6px);
+      gap: var(--sp-2);
       height: 28px;
-      padding: 0 10px;
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      background: var(--bg-input, rgba(255, 255, 255, 0.03));
-      border-radius: var(--radius-pill, 999px);
-      color: var(--text-primary, #ededef);
-      font-size: var(--text-xs, 11px);
-      font-weight: 500;
+      padding: 0 var(--sp-3);
+      border: 1px solid var(--border);
+      background: var(--surface-1);
+      border-radius: var(--radius-pill);
+      color: var(--text);
+      font-size: var(--text-xs);
+      font-weight: var(--weight-medium);
       cursor: pointer;
-      transition: border-color var(--duration-fast, 120ms) ease,
-        background var(--duration-fast, 120ms) ease;
+      transition: border-color var(--duration-fast) ease,
+        background var(--duration-fast) ease;
       max-width: 200px;
     }
 
     .pill:hover {
-      border-color: var(--accent, #5b8def);
+      border-color: var(--accent);
     }
 
     .pill:focus-visible {
-      outline: 2px solid var(--accent, #5b8def);
+      outline: var(--focus-ring);
       outline-offset: 1px;
     }
 
@@ -143,12 +146,12 @@ export class CrowClawPersonaPill extends LitElement {
       max-width: 320px;
       max-height: 360px;
       overflow-y: auto;
-      background: var(--bg-secondary, #13131a);
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      border-radius: var(--radius-md, 8px);
-      box-shadow: var(--shadow-lg, 0 8px 24px rgba(0, 0, 0, 0.5));
-      padding: var(--sp-2, 6px);
-      z-index: 220;
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-lg);
+      padding: var(--sp-2);
+      z-index: var(--z-popover);
       display: none;
     }
 
@@ -160,20 +163,20 @@ export class CrowClawPersonaPill extends LitElement {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: var(--sp-2, 6px);
-      padding: var(--sp-2, 6px) var(--sp-3, 8px);
-      border-radius: var(--radius-sm, 6px);
+      gap: var(--sp-2);
+      padding: var(--sp-2) var(--sp-3);
+      border-radius: var(--radius-sm);
       cursor: pointer;
     }
 
     .menu-row:hover {
-      background: var(--surface-1, rgba(255, 255, 255, 0.04));
+      background: var(--surface-1);
     }
 
     .menu-row .name {
-      font-size: var(--text-xs, 11px);
-      font-weight: 500;
-      color: var(--text-primary, #ededef);
+      font-size: var(--text-xs);
+      font-weight: var(--weight-medium);
+      color: var(--text);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -182,159 +185,101 @@ export class CrowClawPersonaPill extends LitElement {
     .menu-row .meta {
       display: flex;
       align-items: center;
-      gap: var(--sp-2, 6px);
+      gap: var(--sp-2);
     }
 
     .menu-row .active-tag {
-      font-size: 9px;
-      font-weight: 600;
+      font-size: var(--text-2xs);
+      font-weight: var(--weight-semibold);
       letter-spacing: 0.05em;
       text-transform: uppercase;
-      color: var(--success, #30d158);
-      border: 1px solid rgba(48, 209, 88, 0.4);
-      padding: 1px 5px;
-      border-radius: var(--radius-sm, 4px);
+      color: var(--success);
+      border: 1px solid var(--success-border);
+      padding: 1px var(--sp-1-5);
+      border-radius: var(--radius-sm);
     }
 
     .preview-btn {
       background: transparent;
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
-      border-radius: var(--radius-sm, 4px);
-      color: var(--text-secondary, #8e8e93);
-      font-size: 10px;
-      padding: 2px 6px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text-muted);
+      font-size: var(--text-2xs);
+      padding: var(--sp-0-5) var(--sp-1-5);
       cursor: pointer;
     }
 
     .preview-btn:hover {
-      color: var(--text-primary, #ededef);
-      border-color: var(--accent, #5b8def);
+      color: var(--text);
+      border-color: var(--accent);
     }
 
     .menu-empty {
-      padding: var(--sp-3, 12px);
-      font-size: var(--text-xs, 11px);
-      color: var(--text-muted, #6f6f78);
+      padding: var(--sp-3);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
       text-align: center;
     }
 
     .menu-footer {
-      padding: var(--sp-2, 6px) var(--sp-3, 8px);
-      margin-top: var(--sp-1, 4px);
-      border-top: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+      padding: var(--sp-2) var(--sp-3);
+      margin-top: var(--sp-1);
+      border-top: 1px solid var(--border);
       text-align: right;
     }
 
     .menu-footer a {
-      font-size: 10px;
-      color: var(--text-muted, #6f6f78);
+      font-size: var(--text-2xs);
+      color: var(--text-muted);
       text-decoration: none;
     }
 
     .menu-footer a:hover {
-      color: var(--text-primary, #ededef);
+      color: var(--text);
     }
 
-    /* Modal — v0.8.4 #245: dropped the legacy glass blur per the
-       visual-reset (no glass surfaces). */
-    .overlay {
-      position: fixed;
-      inset: 0;
-      background: var(--bg-overlay, rgba(0, 0, 0, 0.6));
-      z-index: 320;
-      display: none;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .overlay.open {
-      display: flex;
-    }
-
-    .modal {
-      width: 90%;
-      max-width: 560px;
-      max-height: 80vh;
-      background: var(--bg-secondary, #13131a);
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      border-radius: var(--radius-lg, 12px);
-      box-shadow: var(--shadow-lg, 0 8px 24px rgba(0, 0, 0, 0.5));
+    /* Preview body, slotted into <crowclaw-modal>. */
+    .preview-body {
       display: flex;
       flex-direction: column;
-      overflow: hidden;
-    }
-
-    .modal-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: var(--sp-4, 16px) var(--sp-5, 20px);
-      border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-    }
-
-    .modal-title {
-      font-size: var(--text-lg, 16px);
-      font-weight: 600;
-      color: var(--text-primary, #ededef);
-    }
-
-    .modal-close {
-      background: transparent;
-      border: none;
-      color: var(--text-muted, #6f6f78);
-      font-size: 18px;
-      cursor: pointer;
-      padding: 4px 8px;
-    }
-
-    .modal-close:hover {
-      color: var(--text-primary, #ededef);
-    }
-
-    .modal-body {
-      flex: 1;
-      overflow-y: auto;
-      padding: var(--sp-5, 20px);
-      display: flex;
-      flex-direction: column;
-      gap: var(--sp-4, 16px);
+      gap: var(--sp-4);
     }
 
     .section-label {
-      font-size: 10px;
-      font-weight: 600;
-      letter-spacing: 0.06em;
+      font-size: var(--text-2xs);
+      font-weight: var(--weight-semibold);
+      letter-spacing: var(--tracking-caps);
       text-transform: uppercase;
-      color: var(--text-muted, #6f6f78);
-      margin-bottom: var(--sp-2, 6px);
+      color: var(--text-muted);
+      margin-bottom: var(--sp-2);
     }
 
     .identity-grid {
       display: grid;
       grid-template-columns: 80px 1fr;
-      row-gap: 6px;
-      column-gap: 12px;
-      font-size: var(--text-xs, 11px);
+      row-gap: var(--sp-1-5);
+      column-gap: var(--sp-3);
+      font-size: var(--text-xs);
     }
 
     .identity-grid dt {
-      color: var(--text-muted, #6f6f78);
-      font-family: var(--font-mono, monospace);
+      color: var(--text-muted);
+      font-family: var(--font-mono);
     }
 
     .identity-grid dd {
       margin: 0;
-      color: var(--text-primary, #ededef);
+      color: var(--text);
     }
 
     .preview-block {
-      font-family: var(--font-mono, monospace);
-      font-size: var(--text-xs, 11px);
-      color: var(--text-secondary, #b0b0b6);
-      background: var(--surface-1, rgba(255, 255, 255, 0.03));
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      border-radius: var(--radius-sm, 6px);
-      padding: var(--sp-3, 12px);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: var(--sp-3);
       max-height: 220px;
       overflow-y: auto;
       white-space: pre-wrap;
@@ -342,66 +287,25 @@ export class CrowClawPersonaPill extends LitElement {
 
     .greeting {
       font-style: italic;
-      color: var(--text-secondary, #b0b0b6);
-      font-size: var(--text-sm, 13px);
-      padding: var(--sp-2, 8px) var(--sp-3, 12px);
-      border-left: 2px solid var(--accent, #5b8def);
-      background: rgba(224, 85, 69, 0.06);
-      border-radius: 0 var(--radius-sm, 6px) var(--radius-sm, 6px) 0;
-    }
-
-    .modal-actions {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: var(--sp-2, 8px);
-      padding: var(--sp-4, 16px) var(--sp-5, 20px);
-      border-top: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-    }
-
-    .btn {
-      height: 32px;
-      padding: 0 14px;
-      border-radius: var(--radius-sm, 6px);
-      font-size: var(--text-xs, 11px);
-      font-weight: 500;
-      cursor: pointer;
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
-      background: transparent;
-      color: var(--text-primary, #ededef);
-    }
-
-    .btn:hover {
-      border-color: var(--accent, #5b8def);
-    }
-
-    .btn[disabled] {
-      cursor: not-allowed;
-      opacity: 0.5;
-    }
-
-    .btn-p {
-      background: var(--accent, #5b8def);
-      border-color: var(--accent, #5b8def);
-      color: #fff;
-    }
-
-    .btn-p:hover {
-      background: var(--accent-hover, #c54836);
-      border-color: var(--accent-hover, #c54836);
+      color: var(--text-muted);
+      font-size: var(--text-sm);
+      padding: var(--sp-2) var(--sp-3);
+      border-left: 2px solid var(--accent);
+      background: var(--accent-soft);
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
     }
 
     .err {
-      font-size: var(--text-xs, 11px);
-      color: var(--error, #ff453a);
+      font-size: var(--text-xs);
+      color: var(--error);
     }
 
     .empty-note {
-      font-size: var(--text-xs, 11px);
-      color: var(--text-muted, #6f6f78);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
       font-style: italic;
     }
-  `;
+  `];
 
   /**
    * Optional explicit active-name prop — the parent shell can pass this so
@@ -648,20 +552,12 @@ export class CrowClawPersonaPill extends LitElement {
     const isActive = this._modalPersonaName === this._activeName;
     const greeting = sampleGreetingFor(this._modalIdentity ?? undefined, this._modalPersonaName);
     return html`
-      <div class="overlay open"
-           role="dialog"
-           aria-modal="true"
-           aria-label="Preview persona ${this._modalPersonaName}"
-           @click=${(e: Event) => {
-             if ((e.target as HTMLElement).classList.contains('overlay')) this._closeModal();
-           }}>
-        <div class="modal">
-          <div class="modal-header">
-            <span class="modal-title">${this._modalPersonaName}</span>
-            <button class="modal-close" aria-label="Close preview"
-                    @click=${this._closeModal}>&#10005;</button>
-          </div>
-          <div class="modal-body">
+      <crowclaw-modal
+        open
+        title=${this._modalPersonaName}
+        @close=${this._closeModal}
+      >
+          <div class="preview-body">
             <div>
               <div class="section-label">Identity</div>
               ${this._renderIdentity()}
@@ -681,11 +577,10 @@ export class CrowClawPersonaPill extends LitElement {
                   </div>`}
             </div>
           </div>
-          <div class="modal-actions">
-            <button class="btn"
+          <crowclaw-button slot="footer" variant="secondary"
                     @click=${this._closeModal}
-                    ?disabled=${this._switching}>Cancel</button>
-            <button class="btn btn-p"
+                    ?disabled=${this._switching}>Cancel</crowclaw-button>
+          <crowclaw-button slot="footer" variant="primary"
                     @click=${this._confirmSwitch}
                     ?disabled=${this._switching}>
               ${this._switching
@@ -693,10 +588,8 @@ export class CrowClawPersonaPill extends LitElement {
                 : isActive
                   ? 'Already active'
                   : 'Switch to this persona'}
-            </button>
-          </div>
-        </div>
-      </div>
+          </crowclaw-button>
+      </crowclaw-modal>
     `;
   }
 
