@@ -1,5 +1,5 @@
-import { afterEach, describe, it, expect, vi } from 'vitest';
-import { OpenAICompatibleProvider, AnthropicProvider } from '@crowclaw/providers';
+import { afterEach, beforeAll, describe, it, expect, vi } from 'vitest';
+import { OpenAICompatibleProvider, AnthropicProvider, preloadTokenizer } from '@crowclaw/providers';
 import type { ConversationMessage, ProviderRequest } from '@crowclaw/core';
 
 const now = new Date().toISOString();
@@ -9,6 +9,11 @@ const baseRequest: ProviderRequest = {
   messages: [{ role: 'user', content: 'Hello', createdAt: now }],
   availableTools: [],
 };
+
+// v0.10.0: BPE tables load lazily; the exact counts below need them loaded.
+beforeAll(async () => {
+  await preloadTokenizer();
+});
 
 afterEach(() => {
   vi.restoreAllMocks();

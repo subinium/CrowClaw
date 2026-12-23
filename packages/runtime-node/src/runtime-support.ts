@@ -1,6 +1,6 @@
 import type { CheckpointStore, CheckpointTrigger, DetailedUsageTracker, ProviderAdapter, SessionState, SkillFileSystem, SupportedLocale } from '@crowclaw/core';
 import type { InMemoryGatewayIdempotencyStore } from '@crowclaw/gateway';
-import type { InMemorySkillStore } from '@crowclaw/learning';
+import type { SkillStore } from '@crowclaw/learning';
 import type { McpClient } from '@crowclaw/mcp';
 import type { MemoryProvider } from '@crowclaw/memory';
 import type { PluginManager } from '@crowclaw/plugins';
@@ -10,6 +10,7 @@ import type { ToolRegistry } from '@crowclaw/tools';
 import type { WorkspaceStore } from '@crowclaw/workspace';
 import type { BridgeProcessRecord } from './bridge-process.js';
 import type { CodeBridgeSession } from './bridge-state.js';
+import { formatSseFrame as formatKernelSseFrame } from '@crowclaw/shared/kernel';
 
 export function normalizeRequestLocale(value: unknown): SupportedLocale | undefined {
   if (value === 'ko' || value === 'en') return value;
@@ -74,10 +75,29 @@ export function normalizeCheckpointTrigger(value: unknown): CheckpointTrigger {
 
 // --- Feature: Gateway message debouncing (P0-3) ---
 
+/**
+ * Marker returned to callers whose message was folded into another caller's
+ * debounce window. The caller must not run the agent or reply: the leader
+ * (the last caller in the window) does both with the merged text.
+ */
+export interface DebounceMerged {
+  readonly merged: true;
+}
+
+/** Leader receives the merged text; followers receive `{ merged: true }`. */
+export type DebounceOutcome = string | DebounceMerged;
+
+export function isDebounceMerged(outcome: DebounceOutcome): outcome is DebounceMerged {
+  return typeof outcome === 'object' && outcome !== null && outcome.merged === true;
+}
+
+const DEBOUNCE_MERGED: DebounceMerged = Object.freeze({ merged: true as const });
+
 interface DebouncePending {
-  timer: ReturnType<typeof setTimeout>;
+  timer?: ReturnType<typeof setTimeout>;
   messages: string[];
-  resolve: (merged: string) => void;
+  /** Resolver of the current leader (the most recent caller). */
+  resolve: (outcome: DebounceOutcome) => void;
 }
 
 export class GatewayDebouncer {
@@ -89,44 +109,42 @@ export class GatewayDebouncer {
   }
 
   /**
-   * Debounce a gateway message. Returns a promise that resolves with the
-   * (possibly merged) text once the debounce window expires.
+   * Debounce a gateway message. Exactly one caller per window — the most
+   * recent one — resolves with the merged text once the window expires;
+   * every earlier caller resolves immediately with `{ merged: true }` when a
+   * newer message takes over. Previously every caller resolved with the
+   * merged text, so N messages produced N identical agent runs and replies.
+   *
+   * The newest caller leads (rather than the first) so superseded webhook
+   * requests can be acknowledged right away instead of being held open for
+   * the whole window.
+   *
    * Key format: `${platform}:${senderId}:${channelId}`
    */
-  debounce(platform: string, senderId: string, channelId: string, text: string): Promise<string> {
+  debounce(platform: string, senderId: string, channelId: string, text: string): Promise<DebounceOutcome> {
     const key = `${platform}:${senderId}:${channelId}`;
-    const existing = this.pending.get(key);
-
-    if (existing) {
-      // Merge: append new message text
-      existing.messages.push(text);
-      // Reset the timer
-      clearTimeout(existing.timer);
-      // Resolve the previous caller's promise with the same merged result
-      // (all callers for the same debounce window share the merged text)
-      const previousResolve = existing.resolve;
-      return new Promise<string>((resolve) => {
+    return new Promise<DebounceOutcome>((resolve) => {
+      const existing = this.pending.get(key);
+      if (existing) {
+        const previousLeader = existing.resolve;
+        existing.messages.push(text);
         existing.resolve = resolve;
-        existing.timer = setTimeout(() => {
-          this.pending.delete(key);
-          const merged = existing.messages.join('\n');
-          resolve(merged);
-          previousResolve(merged); // Resolve the previous caller too
-        }, this.windowMs);
-      });
-    }
-
-    return new Promise<string>((resolve) => {
-      const entry: DebouncePending = {
-        messages: [text],
-        resolve,
-        timer: setTimeout(() => {
-          this.pending.delete(key);
-          resolve(entry.messages.join('\n'));
-        }, this.windowMs),
-      };
+        this.restartTimer(key, existing);
+        previousLeader(DEBOUNCE_MERGED);
+        return;
+      }
+      const entry: DebouncePending = { messages: [text], resolve };
       this.pending.set(key, entry);
+      this.restartTimer(key, entry);
     });
+  }
+
+  private restartTimer(key: string, entry: DebouncePending): void {
+    clearTimeout(entry.timer);
+    entry.timer = setTimeout(() => {
+      this.pending.delete(key);
+      entry.resolve(entry.messages.join('\n'));
+    }, this.windowMs);
   }
 
   /** Number of keys currently pending debounce */
@@ -137,7 +155,7 @@ export class GatewayDebouncer {
   /**
    * #120: Drain all pending debounce timers. Called from `shutdown()` so
    * pending timers and their resolve closures don't leak between runtime
-   * lifetimes. Each pending caller resolves with whatever messages were
+   * lifetimes. Each pending leader resolves with whatever messages were
    * already accumulated (rather than rejecting) so awaiting code in the
    * gateway routes returns deterministically and any partially-merged
    * text still flows through downstream chat handling instead of being
@@ -236,7 +254,7 @@ export interface NodeRuntimeOptions {
   /** If provided, use FileWorkspaceStore backed by this directory. Ignored if workspaceStore is set. */
   workspaceDir?: string;
   schedulerStore?: InMemorySchedulerStore;
-  skillStore?: InMemorySkillStore;
+  skillStore?: SkillStore;
   mcpClient?: McpClient;
   mcpBaseUrl?: string;
   plugins?: PluginManager;
@@ -750,12 +768,10 @@ export interface SseSubscriber {
 }
 
 /**
- * Pre-serialize a single SSE event frame (#49). The previous SSE handler
- * called `JSON.stringify(data)` once per subscriber per event — for N
- * subscribers and M events that's N×M serializations. With this helper the
- * frame is built once at emit time and the same string is enqueued into
- * every subscriber's controller.
+ * Pre-serialize a single named SSE frame (#49) so one string can be enqueued
+ * into every subscriber. Delegates to the kernel helper, which also accepts
+ * an `id` for Last-Event-ID resumption and strips newlines from the name.
  */
-export function formatSseFrame(event: string, payload: unknown): string {
-  return `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
+export function formatSseFrame(event: string, payload: unknown, id?: number | string): string {
+  return formatKernelSseFrame(event, payload, id);
 }

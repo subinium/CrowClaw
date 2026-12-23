@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { RuntimeConfigStore, FileConfigStore, DEFAULT_CONFIG_PRESETS } from '../packages/runtime-node/src/config-store.js';
 import { createNodeRuntime } from '../packages/runtime-node/src/index.js';
 import { DASHBOARD_HTML } from '../packages/web/src/index.js';
+import { getBuiltInSkills } from '../packages/learning/src/built-in-skills.js';
 
 describe('Config Presets', () => {
   describe('DEFAULT_CONFIG_PRESETS', () => {
@@ -10,7 +11,15 @@ describe('Config Presets', () => {
       expect(preset).toBeDefined();
       expect(preset!.description).toBe('Browse and analyze web content');
       expect(preset!.mcpServers).toContain('braveSearch');
-      expect(preset!.skills).toContain('web-research');
+      expect(preset!.skills).toContain('web-scraping');
+    });
+
+    it('only references skills that ship built in', () => {
+      const builtIn = new Set(getBuiltInSkills().map((skill) => skill.slug ?? skill.name));
+      const missing = DEFAULT_CONFIG_PRESETS.flatMap((preset) =>
+        preset.skills.filter((slug) => !builtIn.has(slug)).map((slug) => `${preset.name}: ${slug}`),
+      );
+      expect(missing).toEqual([]);
     });
 
     it('should include code-development preset', () => {
@@ -258,8 +267,8 @@ describe('Config Presets', () => {
       expect(DASHBOARD_HTML).toContain('/api/presets');
     });
 
-    it('should contain crowclaw-agent-view which manages presets', () => {
-      expect(DASHBOARD_HTML).toContain('crowclaw-agent-view');
+    it('should contain crowclaw-settings-view which manages presets', () => {
+      expect(DASHBOARD_HTML).toContain('crowclaw-settings-view');
     });
 
     it('should contain crowclaw-modal for preset creation', () => {

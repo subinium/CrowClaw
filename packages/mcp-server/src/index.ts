@@ -39,7 +39,8 @@ export interface McpServerRequest {
 
 export interface McpServerResponse {
   jsonrpc: '2.0';
-  id: number | string;
+  /** `null` only for errors raised before a request id could be read (JSON-RPC 2.0 section 5). */
+  id: number | string | null;
   result?: unknown;
   error?: { code: number; message: string };
 }
@@ -491,9 +492,22 @@ export class McpServerStdioTransport {
       } catch {
         this.send({
           jsonrpc: '2.0',
-          id: 0,
+          id: null,
           error: { code: PARSE_ERROR, message: 'Parse error' },
         });
+        return;
+      }
+
+      // Notifications (method, no id) such as `notifications/initialized`
+      // must never receive a response; replying would confuse MCP clients.
+      if (
+        parsed !== null &&
+        typeof parsed === 'object' &&
+        !Array.isArray(parsed) &&
+        (parsed as Record<string, unknown>)['jsonrpc'] === '2.0' &&
+        typeof (parsed as Record<string, unknown>)['method'] === 'string' &&
+        !('id' in (parsed as Record<string, unknown>))
+      ) {
         return;
       }
 
@@ -508,7 +522,7 @@ export class McpServerStdioTransport {
         const rawId = (parsed as Record<string, unknown>)?.['id'];
         this.send({
           jsonrpc: '2.0',
-          id: typeof rawId === 'number' || typeof rawId === 'string' ? rawId : 0,
+          id: typeof rawId === 'number' || typeof rawId === 'string' ? rawId : null,
           error: { code: INVALID_REQUEST, message: 'Invalid Request' },
         });
         return;

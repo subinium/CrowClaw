@@ -58,13 +58,33 @@ web                 — dashboard UI
 
 ## 5. Dashboard / UI Design
 
-**Dark, sharp, functional.** Dark background (`#1a1a2e` or similar), sharp corners (0 border-radius), generous whitespace. This is a management console, not a chatbot widget.
+The full guide is [design-system.md](./design-system.md), and every token
+and primitive renders live at `#design` in the dashboard. In short:
 
-**Crow brand.** Red accent `#c0392b` for actions and highlights. Inter font. Monospace for code/logs. The UI should feel like a mission control terminal, not a SaaS landing page.
+**Calm operator console.** Neutral surfaces, thin borders, no gradients or
+glass. This is a management console, not a chatbot widget or a landing
+page; the agent's output is the loud part of the screen.
 
-**Everything visible.** Tools, active sessions, memory entries, gateway connections, MCP servers — all on the dashboard. The operator should never wonder "what is the agent doing right now?"
+**Dense but legible.** 13px body text, 32px controls, a 4px spacing grid,
+and tables over card grids when rows compare. Text meets WCAG AA (4.5:1)
+and control boundaries meet 3:1 in both the dark (default) and light
+themes.
 
-**Zero external deps.** The dashboard is a single HTML file with embedded CSS and JS. No React, no Tailwind CDN, no build step. It loads instantly on any browser. If it needs a framework, we've over-engineered it.
+**One accent, and status colors only for status.** Blue marks what you can
+act on. Green, amber, red and cyan always mean a state and always come with
+a label. The crow red is the logo, not a UI color.
+
+**Motion only for feedback.** Transitions confirm actions or show progress,
+and all of it stops under `prefers-reduced-motion`.
+
+**Everything visible.** Tools, sessions, memory, gateways and MCP servers
+are all on the dashboard. The operator should never wonder what the agent
+is doing right now.
+
+**Light to ship.** The dashboard is a Lit SPA bundled into one HTML string
+(`DASHBOARD_HTML`) that the runtime serves with no CDN, web fonts or
+third-party origins. It has a gzip budget enforced by
+`tests/perf-budget.test.ts`.
 
 ## 6. Naming Conventions
 

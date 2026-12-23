@@ -53,9 +53,10 @@ describe('SessionController', () => {
       const spy = vi.fn();
       bus.subscribe(spy);
       ctrl.registerSession('s1');
-      expect(spy).toHaveBeenCalledOnce();
-      expect(spy.mock.calls[0][0].type).toBe('session:updated');
+      // Legacy session:updated first, then the discriminated active-state event.
+      expect(spy.mock.calls.map((c) => c[0].type)).toEqual(['session:updated', 'session:active_changed']);
       expect(spy.mock.calls[0][0].data.action).toBe('registered');
+      expect(spy.mock.calls[1][0].data).toMatchObject({ sessionId: 's1', active: true, status: 'running' });
     });
   });
 
@@ -75,8 +76,9 @@ describe('SessionController', () => {
       const spy = vi.fn();
       bus.subscribe(spy);
       ctrl.unregisterSession('s1');
-      expect(spy).toHaveBeenCalledOnce();
+      expect(spy.mock.calls.map((c) => c[0].type)).toEqual(['session:updated', 'session:active_changed']);
       expect(spy.mock.calls[0][0].data.action).toBe('unregistered');
+      expect(spy.mock.calls[1][0].data).toMatchObject({ sessionId: 's1', active: false });
     });
   });
 
@@ -140,9 +142,22 @@ describe('SessionController', () => {
       bus.subscribe(spy);
 
       ctrl.abort('s1');
-      expect(spy).toHaveBeenCalledOnce();
+      expect(spy.mock.calls.map((c) => c[0].type)).toEqual(['session:updated', 'session:aborted', 'session:active_changed']);
       expect(spy.mock.calls[0][0].data.action).toBe('aborted');
       expect(spy.mock.calls[0][0].data.sessionId).toBe('s1');
+      expect(spy.mock.calls[1][0].data).toEqual({ sessionId: 's1' });
+    });
+
+    it('carries the abort reason and does not re-announce a pending abort', () => {
+      ctrl.registerSession('s1');
+      const spy = vi.fn();
+      bus.subscribe(spy);
+
+      expect(ctrl.abort('s1', 'client_disconnected')).toEqual({ aborted: true });
+      expect(ctrl.abort('s1')).toEqual({ aborted: true });
+      const aborted = spy.mock.calls.map((c) => c[0]).filter((e) => e.type === 'session:aborted');
+      expect(aborted).toHaveLength(1);
+      expect(aborted[0].data).toEqual({ sessionId: 's1', reason: 'client_disconnected' });
     });
 
     it('returns false for non-active sessions', () => {
@@ -256,10 +271,11 @@ describe('SessionController', () => {
       const session = makeSession('c8', 20);
       ctrl.compact(session);
 
-      expect(spy).toHaveBeenCalledOnce();
-      expect(spy.mock.calls[0][0].type).toBe('session:updated');
+      expect(spy.mock.calls.map((c) => c[0].type)).toEqual(['session:updated', 'session:compacted']);
       expect(spy.mock.calls[0][0].data.action).toBe('compacted');
       expect(spy.mock.calls[0][0].data.originalMessageCount).toBe(21);
+      // Field names match what chat-view renders ("compacted: N -> M").
+      expect(spy.mock.calls[1][0].data).toEqual({ sessionId: 'c8', beforeMessageCount: 21, afterMessageCount: 12 });
     });
 
     it('preserves the last N messages in order', () => {
@@ -305,10 +321,10 @@ describe('SessionController', () => {
       const session = makeSession('st2', 2);
       ctrl.steer(session, 'Be concise');
 
-      expect(spy).toHaveBeenCalledOnce();
-      expect(spy.mock.calls[0][0].type).toBe('session:updated');
+      expect(spy.mock.calls.map((c) => c[0].type)).toEqual(['session:updated', 'session:steered']);
       expect(spy.mock.calls[0][0].data.action).toBe('steered');
       expect(spy.mock.calls[0][0].data.directive).toBe('Be concise');
+      expect(spy.mock.calls[1][0].data).toEqual({ sessionId: 'st2', directive: 'Be concise' });
     });
   });
 

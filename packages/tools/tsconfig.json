@@ -8,6 +8,8 @@
   "references": [
     { "path": "../core" },
     { "path": "../gateway" },
+    { "path": "../mcp" },
+    { "path": "../memory" },
     { "path": "../scheduler" },
     { "path": "../storage" },
     { "path": "../workspace" }

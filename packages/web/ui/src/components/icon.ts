@@ -1,18 +1,16 @@
 /**
- * `<crowclaw-icon>` — small inline icon set (v0.8.1 #246).
+ * `<crowclaw-icon>`: small inline stroke icon set on a 24x24 grid
+ * (stroke 1.5, round caps/joins, currentColor). Sizes: 14 next to xs/sm
+ * text, 16 in nav and buttons. Icons are decorative (aria-hidden) unless
+ * `label` is set; icon-only buttons should label the button instead.
  *
- * Stroke-based icons rendered as a single SVG with a `<path>` (or multiple
- * paths) per name. All icons are designed on a 24x24 grid with
- * `stroke-width: 1.5` and `stroke-linecap=round` / `stroke-linejoin=round`.
- *
- * Unknown names render a 1px square fallback so callers never produce a
- * blank slot.
- *
- * Icon set is intentionally tight — extend by adding entries to ICON_PATHS.
+ * Unknown names render a 1px fallback so callers never produce a blank
+ * slot. Extend by adding entries to ICON_PATHS.
  */
 
 import { LitElement, html, css, svg, type SVGTemplateResult } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 
 /**
  * Path data for each icon. Values are either:
@@ -58,7 +56,7 @@ const ICON_PATHS: Record<string, string | string[]> = {
 
 @customElement('crowclaw-icon')
 export class CrowClawIcon extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: inline-flex;
       align-items: center;
@@ -68,8 +66,6 @@ export class CrowClawIcon extends LitElement {
     }
     svg {
       display: block;
-      width: 100%;
-      height: 100%;
       stroke: currentColor;
       stroke-width: 1.5;
       stroke-linecap: round;
@@ -82,7 +78,7 @@ export class CrowClawIcon extends LitElement {
       background: currentColor;
       display: inline-block;
     }
-  `;
+  `];
 
   @property({ type: String })
   name = '';
@@ -90,28 +86,22 @@ export class CrowClawIcon extends LitElement {
   @property({ type: Number })
   size = 16;
 
+  /** Accessible name. Omit for decorative icons. */
+  @property({ type: String })
+  label = '';
+
   render() {
     const data = ICON_PATHS[this.name];
     if (!data) {
-      return html`<span
-        class="fallback"
-        role="img"
-        aria-label=${this.name || 'icon'}
-      ></span>`;
+      return html`<span class="fallback" aria-hidden="true"></span>`;
     }
     const paths: SVGTemplateResult[] = (Array.isArray(data) ? data : [data]).map(
       (d) => svg`<path d=${d}></path>`,
     );
-    const px = `${this.size}px`;
-    return html`
-      <svg
-        viewBox="0 0 24 24"
-        style="width:${px};height:${px}"
-        role="img"
-        aria-label=${this.name}
-        focusable="false"
-      >${paths}</svg>
-    `;
+    // width/height attributes rather than inline style: no style-src-attr needed.
+    return this.label
+      ? html`<svg viewBox="0 0 24 24" width=${this.size} height=${this.size} role="img" aria-label=${this.label} focusable="false">${paths}</svg>`
+      : html`<svg viewBox="0 0 24 24" width=${this.size} height=${this.size} aria-hidden="true" focusable="false">${paths}</svg>`;
   }
 }
 

@@ -83,7 +83,14 @@ crowclaw> fetch https://news.ycombinator.com and summarize the top 3 stories
 node packages/cli/dist/index.js serve --port 3117
 ```
 
-Then open <http://localhost:3117> for the Lit dashboard (Chat / Agent / Connect / Automate / Settings tabs with SSE streaming). API example:
+Then open <http://localhost:3117> for the dashboard: Chat, Connect, Automate, Harness and Settings, with live updates over a resumable WebSocket (SSE fallback). **Harness** edits prompt-section order, model fallback chain, skill priority, toolsets, MCP order and presets as one document, by drag-and-drop or as JSON, with a diff before saving ([docs/harness.md](./docs/harness.md)). The same document round-trips through the CLI:
+
+```bash
+node packages/cli/dist/index.js harness export harness.json   # edit by hand, review in git
+node packages/cli/dist/index.js harness import harness.json --dry-run
+```
+
+The dashboard follows [docs/design-system.md](./docs/design-system.md); open `#design` for the live token and component reference. API example:
 
 ```bash
 curl -X POST http://localhost:3117/api/sessions/demo/message \
@@ -91,7 +98,7 @@ curl -X POST http://localhost:3117/api/sessions/demo/message \
   -d '{"userMessage": "What can you do?"}'
 ```
 
-Bind to a non-localhost interface and the runtime refuses `/api/*` until `CROWCLAW_DASHBOARD_TOKEN` is set — the dashboard uses an HttpOnly cookie derived from that token. See [Security](#security).
+Bind to a non-localhost interface and the runtime refuses `/api/*` until `CROWCLAW_DASHBOARD_TOKEN` or SSO is configured. See [Security](#security) and [docs/auth-sso.md](./docs/auth-sso.md). On a tailnet, `crowclaw tailnet serve` publishes the dashboard at your MagicDNS HTTPS name ([docs/deployment-tailscale.md](./docs/deployment-tailscale.md)).
 
 ### Embed the agent loop in your own code
 
@@ -278,7 +285,7 @@ Security is wired into the agent loop, not bolted on:
 - **Command risk scanning** — destructive commands gated by approval; a hardline blocklist short-circuits unrecoverable ones (`rm -rf /` and friends) without prompting
 - **Sanitized child-process env** — child shells get a stripped env (no `KEY|TOKEN|SECRET|...` vars)
 - **Webhook signature verification** — Slack HMAC, Telegram secret token, Discord Ed25519, generic HMAC; deny-by-default
-- **Auth** — HttpOnly cookie derived from `CROWCLAW_DASHBOARD_TOKEN`, timing-safe comparison, per-IP + global rate limit on `/api/auth/verify`, cost-aware chat/webhook rate limits
+- **Auth** — one identity model for every caller (owner / operator / viewer): dashboard token, signed session cookie (`__Host-` over HTTPS, sliding refresh, revocation closes open sockets), OIDC SSO with PKCE, Tailscale identity, Cloudflare Access; CSRF via Origin / Sec-Fetch-Site; per-IP + global rate limit on sign-in; cost-aware chat/webhook rate limits ([docs/auth-sso.md](./docs/auth-sso.md))
 - **MCP owner-only enforcement** — privileged tools (`crowclaw.chat`, sessions list/get, memories search) require an owner token
 - **Audit log** — every redaction, scan, and block decision recorded; dashboard exposes a security grade (A-F)
 
@@ -437,15 +444,27 @@ CROWCLAW_MODEL=           # Default: gpt-4o
 OPENAI_API_KEY=           # Fallback if CROWCLAW_API_KEY is unset
 ANTHROPIC_API_KEY=        # Anthropic-specific path
 
-# Dashboard auth — required when binding to non-localhost
-CROWCLAW_DASHBOARD_TOKEN= # Bearer token; HttpOnly cookie derived from this
+# Dashboard auth — required when binding to non-localhost (details: docs/auth-sso.md)
+CROWCLAW_HOST=            # Bind address for `serve` (default 127.0.0.1)
+CROWCLAW_DASHBOARD_TOKEN= # Owner bearer token; signs in to a session cookie
+CROWCLAW_SESSION_SECRET=  # HMAC key for session cookies (derived from the token when unset)
+CROWCLAW_SESSION_TTL=     # Session lifetime (default 7d; sliding refresh)
+CROWCLAW_ALLOWED_ORIGINS= # Extra browser origins allowed for CSRF / WebSocket
 CROWCLAW_TRUSTED_PROXIES= # CIDR list (e.g. 10.0.0.0/24,fe80::/10) for X-Forwarded-For trust
+CROWCLAW_OIDC_ISSUER=     # OIDC SSO (plus _CLIENT_ID, _CLIENT_SECRET, _ALLOWED_EMAILS/_DOMAINS, _OWNER_EMAILS)
+CROWCLAW_AUTH_TAILSCALE=  # 1 to trust Tailscale identity (serve headers or LocalAPI whois)
+CROWCLAW_CF_ACCESS_TEAM_DOMAIN= # Cloudflare Access (plus _AUD, _OWNER_EMAILS)
+CROWCLAW_API_RATE_LIMIT=100 # Anonymous /api requests per IP per minute
+CROWCLAW_API_RATE_LIMIT_AUTHENTICATED=600 # Signed-in /api requests per identity per minute
 CROWCLAW_CHAT_RATE_LIMIT=30 # Chat turns per token/IP per minute
 CROWCLAW_WEBHOOK_RATE_LIMIT=10 # Webhook dispatches per platform sender per minute
 CROWCLAW_DAILY_USD_CAP=   # Optional circuit breaker for daily LLM spend
 
-# Tailnet-only self-hosting (optional)
-CROWCLAW_BIND_TAILNET_ONLY= # 1 to bind serve to `tailscale ip -4`
+# Tailnet self-hosting (optional; docs/deployment-tailscale.md)
+CROWCLAW_BIND_TAILNET_ONLY= # 1 to bind serve to the tailnet address (LocalAPI, CLI fallback)
+CROWCLAW_TAILNET_STRICT=  # 1 to refuse to start when no tailnet address is found
+CROWCLAW_TAILNET_IPV6=    # 1 to also accept the tailnet IPv6 address; `prefer` puts it first
+CROWCLAW_TAILNET_WAIT_MS= # Wait for tailscaled at startup (default 2000)
 CROWCLAW_TAILNET_ALLOWLIST= # e.g. 100.64.0.0/10,fd7a:115c:a1e0::/48
 
 # Secret management (optional)

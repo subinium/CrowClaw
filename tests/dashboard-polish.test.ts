@@ -1,25 +1,29 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { DASHBOARD_HTML } from '../packages/web/src/index.js';
 
+const STYLES_CSS = readFileSync(path.resolve(__dirname, '../packages/web/ui/src/styles.css'), 'utf-8');
+
 describe('Dashboard UX Polish', () => {
   describe('CSS Variables', () => {
-    it('defines core CSS custom properties in Lit component styles', () => {
-      expect(DASHBOARD_HTML).toContain('--bg-primary');
-      expect(DASHBOARD_HTML).toContain('--bg-secondary');
-      expect(DASHBOARD_HTML).toContain('--bg-tertiary');
-      expect(DASHBOARD_HTML).toContain('--bg-card');
-      expect(DASHBOARD_HTML).toContain('--text-primary');
-      expect(DASHBOARD_HTML).toContain('--text-secondary');
-      expect(DASHBOARD_HTML).toContain('--text-muted');
-      expect(DASHBOARD_HTML).toContain('--accent');
-      expect(DASHBOARD_HTML).toContain('--accent-hover');
-      expect(DASHBOARD_HTML).toContain('--success');
-      expect(DASHBOARD_HTML).toContain('--warning');
-      expect(DASHBOARD_HTML).toContain('--error');
-      expect(DASHBOARD_HTML).toContain('--border');
-      expect(DASHBOARD_HTML).toContain('--font-mono');
-      expect(DASHBOARD_HTML).toContain('--font-sans');
-      expect(DASHBOARD_HTML).toContain('--radius');
+    // v0.10.0: the compat aliases (--bg-primary, --text-primary, --warning,
+    // --radius, ...) were migrated and deleted; assert the canonical set in
+    // source so the check does not depend on a rebuilt bundle.
+    it('defines the canonical design tokens', () => {
+      for (const token of [
+        '--bg', '--surface-1', '--surface-2', '--border', '--text', '--text-muted',
+        '--accent', '--accent-hover', '--success', '--warn', '--error', '--info',
+        '--font-mono', '--font-sans', '--radius-sm', '--focus-ring',
+      ]) {
+        expect(STYLES_CSS).toContain(`${token}:`);
+      }
+    });
+
+    it('no longer ships the removed compat aliases', () => {
+      for (const alias of ['--bg-primary', '--bg-secondary', '--bg-card', '--text-primary', '--text-secondary', '--warning:']) {
+        expect(STYLES_CSS).not.toContain(alias);
+      }
     });
 
     it('uses var() references for CSS custom properties', () => {

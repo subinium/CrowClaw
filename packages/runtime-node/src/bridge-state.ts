@@ -116,6 +116,16 @@ export function getBridgeLeaseInfo(session?: CodeBridgeSession): { leaseExpiresA
   };
 }
 
+/**
+ * True when the session's `maxToolCalls` budget is used up. In-flight calls
+ * count too, so concurrent requests cannot all pass the check before any of
+ * them lands in the transcript. Shared by the runtime and socket transports.
+ */
+export function isBridgeBudgetExhausted(session: CodeBridgeSession): boolean {
+  return typeof session.maxToolCalls === 'number'
+    && session.transcript.length + session.activeCallCount >= session.maxToolCalls;
+}
+
 export function beginBridgeCall(session: CodeBridgeSession, toolName: string): void {
   session.status = 'busy';
   session.activeCallCount += 1;

@@ -1,5 +1,6 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 
 /**
  * v0.7 (#180) — Live memory pipeline visualization.
@@ -45,16 +46,16 @@ export interface MemoryStreamEvent {
 
 @customElement('crowclaw-memory-stream')
 export class CrowClawMemoryStream extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: block;
-      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif);
+      font-family: var(--font-sans);
     }
 
     .panel {
-      background: var(--bg-card, rgba(255, 255, 255, 0.04));
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      border-radius: var(--radius-md, 8px);
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
       overflow: hidden;
     }
 
@@ -62,27 +63,27 @@ export class CrowClawMemoryStream extends LitElement {
     .panel-header {
       display: flex;
       align-items: center;
-      gap: var(--sp-2, 8px);
-      padding: var(--sp-2, 8px) var(--sp-3, 12px);
+      gap: var(--sp-2);
+      padding: var(--sp-2) var(--sp-3);
       cursor: pointer;
       user-select: none;
       border-bottom: 1px solid transparent;
-      transition: background var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      transition: background var(--duration-fast) var(--ease-spring);
     }
 
     .panel-header:hover {
-      background: var(--bg-card-hover, rgba(255, 255, 255, 0.07));
+      background: var(--surface-2);
     }
 
     .panel-header.open {
-      border-bottom-color: var(--border, rgba(255, 255, 255, 0.08));
+      border-bottom-color: var(--border);
     }
 
     .chevron {
       width: 12px;
       height: 12px;
-      color: var(--text-muted, #48484a);
-      transition: transform var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      color: var(--text-muted);
+      transition: transform var(--duration-fast) var(--ease-spring);
     }
 
     .chevron.open {
@@ -90,16 +91,16 @@ export class CrowClawMemoryStream extends LitElement {
     }
 
     .panel-title {
-      font-size: var(--text-sm, 13px);
-      font-weight: 500;
-      color: var(--text-primary, #ededef);
+      font-size: var(--text-sm);
+      font-weight: var(--weight-medium);
+      color: var(--text);
       flex: 1;
     }
 
     .count {
-      font-family: var(--font-mono, 'SF Mono', 'JetBrains Mono', monospace);
-      font-size: var(--text-xs, 11px);
-      color: var(--text-secondary, #8e8e93);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
     }
 
     /* --- Stream list --- */
@@ -114,9 +115,9 @@ export class CrowClawMemoryStream extends LitElement {
     }
 
     .empty {
-      padding: var(--sp-4, 16px) var(--sp-3, 12px);
-      font-size: var(--text-xs, 11px);
-      color: var(--text-muted, #48484a);
+      padding: var(--sp-4) var(--sp-3);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
       text-align: center;
     }
 
@@ -124,10 +125,10 @@ export class CrowClawMemoryStream extends LitElement {
     .row {
       display: flex;
       align-items: flex-start;
-      gap: var(--sp-2, 8px);
-      padding: var(--sp-2, 8px) var(--sp-3, 12px);
-      border-top: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      animation: pulse-in var(--duration-slow, 300ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      gap: var(--sp-2);
+      padding: var(--sp-2) var(--sp-3);
+      border-top: 1px solid var(--border);
+      animation: pulse-in var(--duration-slow) var(--ease-spring);
     }
 
     .row:first-child {
@@ -137,11 +138,11 @@ export class CrowClawMemoryStream extends LitElement {
     /* Capture/recall pulse animation per spec: highlight on insert. */
     @keyframes pulse-in {
       0% {
-        background: var(--accent, #5b8def);
+        background: var(--accent);
         opacity: 0.6;
       }
       40% {
-        background: rgba(224, 85, 69, 0.18);
+        background: var(--accent-soft);
       }
       100% {
         background: transparent;
@@ -150,19 +151,19 @@ export class CrowClawMemoryStream extends LitElement {
     }
 
     .arrow {
-      font-family: var(--font-mono, 'SF Mono', 'JetBrains Mono', monospace);
-      font-size: var(--text-sm, 13px);
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
       flex-shrink: 0;
       width: 14px;
       text-align: center;
     }
 
     .arrow.captured {
-      color: var(--success, #30d158);
+      color: var(--success);
     }
 
     .arrow.recalled {
-      color: var(--accent, #5b8def);
+      color: var(--accent);
     }
 
     .body {
@@ -170,23 +171,23 @@ export class CrowClawMemoryStream extends LitElement {
       min-width: 0;
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: var(--sp-0-5);
     }
 
     .label {
-      font-size: var(--text-xs, 11px);
-      font-weight: 500;
+      font-size: var(--text-xs);
+      font-weight: var(--weight-medium);
       text-transform: uppercase;
       letter-spacing: 0.4px;
-      color: var(--text-secondary, #8e8e93);
+      color: var(--text-muted);
     }
 
-    .label.captured { color: var(--success, #30d158); }
-    .label.recalled { color: var(--accent, #5b8def); }
+    .label.captured { color: var(--success); }
+    .label.recalled { color: var(--accent); }
 
     .summary {
-      font-size: var(--text-sm, 13px);
-      color: var(--text-primary, #ededef);
+      font-size: var(--text-sm);
+      color: var(--text);
       line-height: 1.4;
       word-break: break-word;
     }
@@ -194,31 +195,31 @@ export class CrowClawMemoryStream extends LitElement {
     .recall-list {
       display: flex;
       flex-direction: column;
-      gap: 2px;
-      margin-top: 2px;
+      gap: var(--sp-0-5);
+      margin-top: var(--sp-0-5);
     }
 
     .recall-row {
-      font-size: var(--text-xs, 11px);
-      color: var(--text-secondary, #8e8e93);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
       cursor: pointer;
-      padding: 2px 6px;
-      border-radius: var(--radius-sm, 6px);
-      transition: background var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      padding: var(--sp-0-5) var(--sp-1-5);
+      border-radius: var(--radius-sm);
+      transition: background var(--duration-fast) var(--ease-spring);
     }
 
     .recall-row:hover {
-      background: var(--bg-card-hover, rgba(255, 255, 255, 0.07));
-      color: var(--text-primary, #ededef);
+      background: var(--surface-2);
+      color: var(--text);
     }
 
     .relative-time {
-      font-family: var(--font-mono, 'SF Mono', 'JetBrains Mono', monospace);
-      font-size: var(--text-xs, 11px);
-      color: var(--text-muted, #48484a);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
       flex-shrink: 0;
     }
-  `;
+  `];
 
   /** Stream of memory events, oldest first. The component renders newest-first internally. */
   @property({ type: Array }) events: MemoryStreamEvent[] = [];

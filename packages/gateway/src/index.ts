@@ -1,3 +1,6 @@
+import { validateFetchUrl as coreValidateFetchUrl } from '@crowclaw/core/security';
+import { constantTimeEqual } from '@crowclaw/shared/crypto';
+
 export type GatewayPlatform = 'webhook' | 'telegram' | 'discord' | 'slack' | 'whatsapp' | 'signal' | 'email' | 'matrix' | 'sms';
 
 export type GatewayPolicyTier = 'restricted' | 'balanced' | 'open';
@@ -156,19 +159,11 @@ export function canMutateToken(callerScope: GatewayCallerScope, targetScope: Gat
   return TOKEN_SCOPE_RANK[callerScope] >= TOKEN_SCOPE_RANK[targetScope];
 }
 
-// Inline URL safety check (gateway is zero-dep, cannot import from @crowclaw/core).
-// Patterns kept in sync with `packages/core/src/security.ts` PRIVATE_IP_PATTERNS —
-// update both when changing. IPv4-mapped IPv6, CGNAT, and multicast ranges included
-// to close v0.3.6 audit gaps.
+// URL safety delegates to the core SSRF helper (pure, no node: built-ins) so
+// the gateway shares one private-range list with tools/runtime and honors
+// CROWCLAW_TAILNET_ALLOWLIST. CGNAT (Tailscale) stays blocked unless allowlisted.
 function validateFetchUrl(url: string): { safe: boolean; reason?: string } {
-  try {
-    const parsed = new URL(url);
-    if (!['http:', 'https:'].includes(parsed.protocol)) return { safe: false, reason: `Disallowed protocol: ${parsed.protocol}` };
-    const h = parsed.hostname.replace(/^\[|\]$/g, '');
-    if (/^(127\.|10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|0\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|22[4-9]\.|23\d\.|localhost$|.*\.local$|.*\.internal$)/i.test(h)) return { safe: false, reason: 'Private network' };
-    if (/^(fc00:|fd[0-9a-f]{2}:|fe80:|ff[0-9a-f]{2}:|::ffff:|0:0:0:0:0:ffff:|0:0:0:0:0:0:|::1$|::$)/i.test(h)) return { safe: false, reason: 'Private network' };
-    return { safe: true };
-  } catch { return { safe: false, reason: 'Invalid URL' }; }
+  return coreValidateFetchUrl(url);
 }
 
 // ---------------------------------------------------------------------------
@@ -420,14 +415,34 @@ export interface AccessDecision {
 
 const PAIRING_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // No O/0/I/1
 
-export function generatePairingCode(length = 8): string {
-  let code = '';
-  const array = new Uint8Array(length);
-  crypto.getRandomValues(array);
-  for (const byte of array) {
-    code += PAIRING_ALPHABET[byte % PAIRING_ALPHABET.length];
+/**
+ * Uniformly pick `length` characters from `alphabet` using rejection
+ * sampling: bytes at or above the largest multiple of the alphabet size are
+ * discarded, so `byte % size` carries no modulo bias for any alphabet size
+ * up to 256 (the 32-char pairing alphabet divides 256, but this keeps the
+ * distribution uniform if the alphabet ever changes).
+ */
+export function randomStringFromAlphabet(length: number, alphabet: string): string {
+  const size = alphabet.length;
+  if (size === 0 || size > 256) {
+    throw new RangeError('Alphabet must contain between 1 and 256 characters.');
   }
-  return code;
+  const limit = 256 - (256 % size);
+  let out = '';
+  const buffer = new Uint8Array(Math.max(16, length * 2));
+  while (out.length < length) {
+    crypto.getRandomValues(buffer);
+    for (const byte of buffer) {
+      if (byte >= limit) continue;
+      out += alphabet[byte % size];
+      if (out.length === length) break;
+    }
+  }
+  return out;
+}
+
+export function generatePairingCode(length = 8): string {
+  return randomStringFromAlphabet(length, PAIRING_ALPHABET);
 }
 
 export function createDefaultAccessPolicy(): ChannelAccessPolicy {
@@ -520,9 +535,16 @@ export function approvePairing(
   code: string,
   policy: ChannelAccessPolicy
 ): { approved: boolean; senderId?: string; platform?: GatewayPlatform } {
+  const wanted = code.trim().toUpperCase();
+  const now = Date.now();
   for (const [key, challenge] of pendingPairings) {
-    if (challenge.code === code.toUpperCase()) {
+    if (challenge.code === wanted) {
       pendingPairings.delete(key);
+      // An expired challenge must not grant access, even if the caller's
+      // map was not pruned (the runtime prunes on read; other callers may not).
+      if (new Date(challenge.expiresAt).getTime() <= now) {
+        return { approved: false };
+      }
       if (!policy.allowlist.includes(challenge.senderId)) {
         policy.allowlist.push(challenge.senderId);
       }
@@ -641,77 +663,30 @@ export interface TelegramWebhookRouteResult {
   message?: NormalizedInboundMessage;
 }
 
-export interface TelegramWebhookDispatch {
+/**
+ * Result of turning a platform webhook payload into an agent run request:
+ * the gateway session key plus the agent-loop input. All platforms share this
+ * shape; the per-platform names below are kept as aliases for compatibility.
+ */
+export interface GatewayDispatch<TPayload extends GatewayDispatchPayload = GatewayDispatchPayload> {
   sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
+  payload: TPayload;
 }
 
-export interface DiscordDispatch {
-  sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
+export interface GatewayDispatchPayload {
+  userMessage: string;
+  userId?: string;
+  workspaceId?: string;
 }
 
-export interface SlackDispatch {
-  sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
-}
-
-export interface WhatsAppDispatch {
-  sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
-}
-
-export interface SignalDispatch {
-  sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
-}
-
-export interface EmailDispatch {
-  sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
-}
-
-export interface MatrixDispatch {
-  sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
-}
-
-export interface SmsDispatch {
-  sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
-}
+export type TelegramWebhookDispatch = GatewayDispatch;
+export type DiscordDispatch = GatewayDispatch;
+export type SlackDispatch = GatewayDispatch;
+export type WhatsAppDispatch = GatewayDispatch;
+export type SignalDispatch = GatewayDispatch;
+export type EmailDispatch = GatewayDispatch;
+export type MatrixDispatch = GatewayDispatch;
+export type SmsDispatch = GatewayDispatch;
 
 export interface GatewayRetryPolicy {
   maxAttempts: number;
@@ -1624,18 +1599,6 @@ function bytesToHex(bytes: Uint8Array): string {
   return [...bytes].map((value) => value.toString(16).padStart(2, '0')).join('');
 }
 
-function timingSafeEqual(left: string, right: string): boolean {
-  if (left.length !== right.length) {
-    return false;
-  }
-
-  let mismatch = 0;
-  for (let index = 0; index < left.length; index += 1) {
-    mismatch |= left.charCodeAt(index) ^ right.charCodeAt(index);
-  }
-  return mismatch === 0;
-}
-
 export async function buildSlackSignature(signingSecret: string, timestamp: string, body: string): Promise<string> {
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey(
@@ -1661,7 +1624,7 @@ export async function verifySlackSignature(input: SlackSignatureInput): Promise<
   }
 
   const expected = await buildSlackSignature(resolved, input.timestamp, input.body);
-  return timingSafeEqual(expected, input.signature);
+  return constantTimeEqual(expected, input.signature);
 }
 
 export function buildSlackEditPayload(input: { channel: string; text: string; ts: string; threadTs?: string }): SlackEditPayload {
@@ -1788,6 +1751,14 @@ export interface GatewaySendResult {
   messageId?: string;
   error?: string;
   raw?: unknown;
+  /**
+   * `false` when retrying the whole send would duplicate content the
+   * recipient already received (e.g. a split message whose later chunk
+   * failed). Retry wrappers must stop instead of re-sending from the start.
+   */
+  retryable?: boolean;
+  /** For split messages: how many chunks were delivered before a failure. */
+  deliveredChunks?: number;
 }
 
 /**
@@ -1846,18 +1817,53 @@ export async function sendTelegramMessage(
   const chunks = shouldSplit ? splitTelegramMessage(text) : [text];
 
   let lastResult: GatewaySendResult = { ok: true, platform: 'telegram' };
-  for (const chunk of chunks) {
-    lastResult = await sendTelegramMessageSingle(botToken, chatId, chunk, options?.parseMode);
-    // If Markdown parsing failed (HTTP 400 from Telegram), retry without parseMode
-    if (!lastResult.ok && options?.parseMode) {
-      const errorDesc = typeof lastResult.error === 'string' ? lastResult.error : '';
-      if (errorDesc.includes("can't parse") || errorDesc.includes('Bad Request')) {
-        lastResult = await sendTelegramMessageSingle(botToken, chatId, chunk);
-      }
+  for (let index = 0; index < chunks.length; index++) {
+    const chunk = chunks[index] ?? '';
+    lastResult = await sendTelegramChunk(botToken, chatId, chunk, options?.parseMode);
+    // Later chunks get a short in-place retry: an outer retry would restart
+    // from chunk 0 and duplicate what the recipient already has.
+    for (let attempt = 1; !lastResult.ok && index > 0 && attempt <= TELEGRAM_CHUNK_RETRIES; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, telegramRetryDelayMs(lastResult, attempt)));
+      lastResult = await sendTelegramChunk(botToken, chatId, chunk, options?.parseMode);
     }
-    if (!lastResult.ok) return lastResult;
+    if (!lastResult.ok) {
+      if (index === 0) return lastResult;
+      return {
+        ...lastResult,
+        retryable: false,
+        deliveredChunks: index,
+        error: `partial delivery (${index}/${chunks.length} chunks): ${lastResult.error ?? 'unknown error'}`,
+      };
+    }
   }
   return lastResult;
+}
+
+const TELEGRAM_CHUNK_RETRIES = 2;
+
+/** Honors Telegram's `parameters.retry_after` (seconds), capped at 5s. */
+function telegramRetryDelayMs(result: GatewaySendResult, attempt: number): number {
+  const raw = result.raw as { parameters?: { retry_after?: unknown } } | undefined;
+  const retryAfter = raw?.parameters?.retry_after;
+  if (typeof retryAfter === 'number' && retryAfter > 0) return Math.min(retryAfter * 1000, 5_000);
+  return 300 * attempt;
+}
+
+async function sendTelegramChunk(
+  botToken: string,
+  chatId: string,
+  chunk: string,
+  parseMode?: 'Markdown' | 'MarkdownV2' | 'HTML',
+): Promise<GatewaySendResult> {
+  const result = await sendTelegramMessageSingle(botToken, chatId, chunk, parseMode);
+  // If Markdown parsing failed (HTTP 400 from Telegram), retry without parseMode
+  if (!result.ok && parseMode) {
+    const errorDesc = typeof result.error === 'string' ? result.error : '';
+    if (errorDesc.includes("can't parse") || errorDesc.includes('Bad Request')) {
+      return sendTelegramMessageSingle(botToken, chatId, chunk);
+    }
+  }
+  return result;
 }
 
 /**
@@ -2300,6 +2306,7 @@ export {
   type ChannelAdapter,
   type ChannelAccessResult,
   type NormalizedChannelMessage,
+  toNormalizedInboundMessage,
   type Attachment,
   type OutgoingMessage,
   telegramChannel,

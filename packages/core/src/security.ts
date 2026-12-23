@@ -47,41 +47,68 @@ function normalizeAddress(value: string): string {
   return (mapped ? mapped[1]! : unwrapped).toLowerCase();
 }
 
-function ipv4ToInt(ip: string): number | null {
+/**
+ * Parse a dotted-quad IPv4 address into an unsigned 32-bit integer. Strict:
+ * exactly four decimal octets (no empty, hex, signed or padded parts).
+ * Shared with the Node runtime's trusted-proxy CIDR matcher.
+ */
+export function ipv4ToInt(ip: string): number | null {
   const parts = ip.split('.');
   if (parts.length !== 4) return null;
   let result = 0;
   for (const part of parts) {
-    if (!/^\d+$/.test(part)) return null;
+    if (!/^\d{1,3}$/.test(part)) return null;
     const n = Number(part);
-    if (!Number.isInteger(n) || n < 0 || n > 255) return null;
+    if (n > 255) return null;
     result = (result << 8) | n;
   }
   return result >>> 0;
 }
 
-function expandIpv6(address: string): number[] | null {
-  const normalized = normalizeAddress(address);
+/**
+ * Expand an IPv6 literal into its eight 16-bit groups. Accepts `::`
+ * compression, an embedded dotted-quad tail (`::ffff:192.0.2.1`,
+ * `64:ff9b::192.0.2.1`), surrounding brackets and a zone id. Returns null for
+ * anything else, including IPv4 addresses.
+ */
+export function expandIpv6(address: string): number[] | null {
+  let normalized = address.trim().replace(/^\[|\]$/g, '').split('%')[0]!.toLowerCase();
   if (!normalized.includes(':')) return null;
-  const [headRaw, tailRaw] = normalized.split('::');
-  if (normalized.indexOf('::') !== normalized.lastIndexOf('::')) return null;
-  const head = headRaw ? headRaw.split(':').filter(Boolean) : [];
-  const tail = tailRaw ? tailRaw.split(':').filter(Boolean) : [];
-  const parseGroup = (group: string): number | null => {
-    if (!/^[0-9a-f]{1,4}$/i.test(group)) return null;
-    return parseInt(group, 16);
-  };
-  if (tailRaw === undefined) {
-    if (head.length !== 8) return null;
-    return head.map(parseGroup).every((v): v is number => v !== null)
-      ? head.map((group) => parseInt(group, 16))
-      : null;
+  const dotIdx = normalized.lastIndexOf('.');
+  if (dotIdx !== -1) {
+    const v4Start = normalized.lastIndexOf(':', dotIdx);
+    const v4 = ipv4ToInt(normalized.slice(v4Start + 1));
+    if (v4 === null) return null;
+    normalized = `${normalized.slice(0, v4Start + 1)}${(v4 >>> 16).toString(16)}:${(v4 & 0xffff).toString(16)}`;
   }
-  const missing = 8 - head.length - tail.length;
-  if (missing < 1) return null;
-  const groups = [...head, ...Array.from({ length: missing }, () => '0'), ...tail];
-  const parsed = groups.map(parseGroup);
-  return parsed.every((v): v is number => v !== null) ? parsed : null;
+  if (normalized.indexOf('::') !== normalized.lastIndexOf('::')) return null;
+  const [headRaw, tailRaw] = normalized.split('::');
+  const head = headRaw ? headRaw.split(':') : [];
+  const tail = tailRaw ? tailRaw.split(':') : [];
+  let groups: string[];
+  if (tailRaw === undefined) {
+    groups = head;
+  } else {
+    const missing = 8 - head.length - tail.length;
+    if (missing < 1) return null;
+    groups = [...head, ...Array.from({ length: missing }, () => '0'), ...tail];
+  }
+  if (groups.length !== 8) return null;
+  const parsed: number[] = [];
+  for (const group of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(group)) return null;
+    parsed.push(parseInt(group, 16));
+  }
+  return parsed;
+}
+
+/** IPv6 literal as a 128-bit integer (see `expandIpv6` for accepted forms). */
+export function ipv6ToBigInt(address: string): bigint | null {
+  const groups = expandIpv6(address);
+  if (!groups) return null;
+  let out = 0n;
+  for (const group of groups) out = (out << 16n) | BigInt(group);
+  return out;
 }
 
 function ipv6MatchesCidr(ip: string, base: string, prefixLength: number): boolean {

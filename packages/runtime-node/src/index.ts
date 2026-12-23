@@ -5,7 +5,7 @@ import { installOpenTelemetryBridge, observeRuntimeTelemetryEvent } from './otel
 import { SessionMutex } from './session-mutex.js';
 import { EventBus } from './event-bus.js';
 import { InMemoryGatewayIdempotencyStore, WsAuthRateLimiter, setAclEventSink } from '@crowclaw/gateway';
-import { LearningPipeline, InMemorySkillStore, SkillRegistry, createLlmSkillExtractor } from '@crowclaw/learning';
+import { LearningPipeline, SkillRegistry, createLlmSkillExtractor } from '@crowclaw/learning';
 import { McpClient, McpHttpTransport } from '@crowclaw/mcp';
 import { MemoryService, InMemoryMemoryProvider, memoryProviderFromPluginRegistry, type MemoryProvider } from '@crowclaw/memory';
 import { UserModelService } from '@crowclaw/memory';
@@ -29,8 +29,8 @@ import { resolveProviderFromConfig } from './provider-factory.js';
 import { createDefaultSecretChain } from './secret-loader.js';
 import { SessionController } from './session-controller.js';
 import { WebSocketManager } from './websocket.js';
-import { createEmbeddedProtocolServers } from './mcp-acp-embed.js';
-import { createGatewayActivityLog, createGatewayAccessController, createGatewayDelivery } from './gateway-wiring.js';
+import type { createEmbeddedProtocolServers } from './mcp-acp-embed.js';
+import { createGatewayActivityLog, createGatewayAccessController, createGatewayDelivery, pairingCodeMessage } from './gateway-wiring.js';
 import { createAgentBootstrap, isInProgressCheckpoint } from './agent-bootstrap.js';
 import {
   FeedbackLedger,
@@ -67,6 +67,7 @@ import {
   createFrozenMemoryState,
   createPersonaState,
   createRuntimeConfigStore,
+  createRuntimeSkillStore,
   createRuntimeMemoryStore,
   createRuntimeSchedulerStore,
   createRuntimeWorkspaceStore,
@@ -76,6 +77,25 @@ import {
   summarizeProviderPoolFromEnv,
 } from './runtime-init.js';
 import { createRuntimeShutdown } from './runtime-lifecycle.js';
+import { createAuthService, readTailscaleSettings, type TailscaleWhois } from './auth/index.js';
+
+/**
+ * Backs Tailscale identity on direct tailnet binds (no `tailscale serve`
+ * headers) with tailscaled's LocalAPI. Loaded lazily so the client never
+ * loads unless CROWCLAW_AUTH_TAILSCALE is on and a tailnet peer connects.
+ */
+function createLocalApiWhois(): TailscaleWhois {
+  let client: import('./tailscale.js').TailscaleClient | null = null;
+  return async (peer) => {
+    if (!client) {
+      const { createTailscaleClient } = await import('./tailscale.js');
+      client = createTailscaleClient();
+    }
+    const result = await client.whois(peer);
+    return result ? { login: result.login, displayName: result.displayName, tags: result.tags } : null;
+  };
+}
+import { randomToken } from '@crowclaw/shared';
 import { createDefaultPluginManager, createRuntimePluginCatalog } from './runtime-plugins.js';
 import { createRuntimeScheduler } from './runtime-scheduler.js';
 import { configureTelegramWebhookStartup, pruneCheckpointStartup, warnWhenDashboardTokenMissing } from './runtime-startup.js';
@@ -90,6 +110,31 @@ export {
 } from './route-handlers.js';
 export { FeedbackLedger, GatewayDebouncer } from './runtime-support.js';
 export type { FeedbackEntry, NodeRuntimeOptions, SseSubscriber } from './runtime-support.js';
+export * from './tailscale.js';
+export { EventBus, type EventBusOptions, type RuntimeEvent, type RuntimeEventType } from './event-bus.js';
+export {
+  WS_CLOSE,
+  WebSocketManager,
+  acceptNodeUpgrade,
+  isNodeUpgrade,
+  isWebSocketOriginAllowed,
+  markNodeUpgrade,
+  resolveAllowedOrigins,
+  takeNodeUpgradeDecision,
+  type NodeUpgradeDecision,
+  type WebSocketManagerOptions,
+  type WsSocketLike,
+} from './websocket.js';
+export { createChatStreamResponse, createEventStreamResponse, ToolFrameCorrelator } from './realtime-sse.js';
+export {
+  DEFAULT_MAX_BODY_BYTES,
+  closeOnSignals,
+  resolveMaxBodyBytes,
+  serveNode,
+  type NodeHostHandle,
+  type NodeHostRuntime,
+  type ServeNodeOptions,
+} from './node-host.js';
 
 export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
   const store = options.sessionStore ?? new InMemorySessionStore();
@@ -98,6 +143,10 @@ export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
   let dashboardToken = runtimeEnv.CROWCLAW_DASHBOARD_TOKEN?.trim() || undefined;
   let secretLoadError: string | null = null;
   let dashboardTokenReady: Promise<void> = Promise.resolve();
+  // Auth secrets go through the same chain (op://, sops:, files) and are
+  // re-read on SIGHUP. A failure here disables sessions/SSO, not the runtime.
+  let sessionSecret: string | undefined;
+  let oidcClientSecret: string | undefined;
   const refreshRuntimeSecrets = async (): Promise<void> => {
     try {
       dashboardToken = await secretChain.resolve('CROWCLAW_DASHBOARD_TOKEN');
@@ -105,13 +154,26 @@ export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
     } catch (err: unknown) {
       secretLoadError = err instanceof Error ? err.message : String(err);
     }
+    for (const [key, assign] of [
+      ['CROWCLAW_SESSION_SECRET', (v: string | undefined) => { sessionSecret = v; }],
+      ['CROWCLAW_OIDC_CLIENT_SECRET', (v: string | undefined) => { oidcClientSecret = v; }],
+    ] as const) {
+      try {
+        assign(await secretChain.resolve(key));
+      } catch (err: unknown) {
+        assign(undefined);
+        // Safe despite `log` being declared below: this runs after the first
+        // await above, i.e. after createNodeRuntime's synchronous body.
+        log.error(`Failed to resolve ${key}`, { component: 'secrets', error: err instanceof Error ? err.message : String(err) });
+      }
+    }
   };
   dashboardTokenReady = refreshRuntimeSecrets();
   const dataDir = getRuntimeDataDir(options, runtimeEnv);
   const { memoryStore } = createRuntimeMemoryStore(options);
   const workspaceStore = createRuntimeWorkspaceStore(options);
   const schedulerStore = createRuntimeSchedulerStore(options, dataDir);
-  const skillStore = options.skillStore ?? new InMemorySkillStore();
+  const skillStore = createRuntimeSkillStore(options, dataDir, typeof process !== 'undefined' && (process.env.VITEST === 'true' || process.env.NODE_ENV === 'test'));
   const gatewayIdempotencyStore = options.gatewayIdempotencyStore ?? new InMemoryGatewayIdempotencyStore();
   const feedbackLedger = new FeedbackLedger();
   const gatewayDebouncer = new GatewayDebouncer();
@@ -179,7 +241,7 @@ export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
   // filter, cross-platform allowlist) onto the runtime event bus so the
   // dashboard + observability bridges see denials.
   setAclEventSink((event) => {
-    eventBus.emit('gateway:acl_denied', event as unknown as Record<string, unknown>);
+    eventBus.emit('gateway:acl_denied', { ...event });
   });
   let lastHeartbeatAt: string | null = null;
   const unsubscribeRuntimeTelemetryMetrics = eventBus.subscribe((event) => {
@@ -195,18 +257,27 @@ export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
     }
   });
   const sessionController = new SessionController(eventBus);
-  const wsManager = new WebSocketManager();
-  wsManager.setStatsProvider(() => ({
-    sessions: (store as unknown as { size?: number }).size ?? 0,
-    subscribers: eventBus.subscriberCount,
-  }));
-  wsManager.start(eventBus);
-  wsManager.onAbort((sid) => sessionController.abort(sid));
 
   // #41: track every open SSE subscriber so SIGTERM drain can flush them in
   //      one pass instead of waiting for each `request.signal` to fire (which
   //      doesn't reliably happen on abrupt server shutdown).
   const sseSubscribers = new Set<SseSubscriber>();
+
+  const wsManager = new WebSocketManager();
+  wsManager.setLogger(log);
+  // Heartbeat reports real transport clients (WS + SSE), not bus listeners.
+  wsManager.setStatsProvider(() => ({
+    sessions: (store as unknown as { size?: number }).size ?? 0,
+    sseSubscribers: sseSubscribers.size,
+  }));
+  // The configured public URL is a legitimate browser origin for /ws even
+  // when a proxy rewrites Host; CROWCLAW_ALLOWED_ORIGINS adds more.
+  wsManager.setOriginAllowlistProvider(() => {
+    const configured = configStore.getPublicUrl();
+    return configured ? [configured] : [];
+  });
+  wsManager.start(eventBus);
+  wsManager.onAbort((sid) => sessionController.abort(sid));
 
   // #42: track in-flight `learning.autoCapture` promises so SIGTERM drain can
   //      await them (with a 5s cap) instead of dropping skill captures on
@@ -438,30 +509,55 @@ export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
     });
   });
 
-  // #152: wire ownerToken from CROWCLAW_DASHBOARD_TOKEN so the embedded MCP
-  // server enforces ownerOnly tool gating. Without this, the bridge runs in
-  // "legacy mode" where every caller is treated as owner — any unauthenticated
-  // POST to /api/mcp/server/request could invoke `crowclaw.chat`.
-  const embeddedMcpOwnerToken = (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process?.env?.CROWCLAW_DASHBOARD_TOKEN;
-  const { embeddedMcpServer, embeddedAcpServer } = createEmbeddedProtocolServers({
+  // #152: the embedded MCP server always enforces ownerOnly tool gating. Its
+  // owner token is a per-process capability that the route layer injects
+  // only for callers whose resolved identity is owner, so gating follows the
+  // secret-chain dashboard token (op://, sops:, SIGHUP rotation) and SSO
+  // owners instead of a raw env snapshot.
+  const embeddedMcpOwnerCapability = `ccmcp_${randomToken(32)}`;
+  // The embedded protocol servers (and @crowclaw/mcp-server + @crowclaw/acp)
+  // load on the first /api/mcp/server or /api/acp request instead of at
+  // startup. The facades below expose the methods the routes use.
+  type EmbeddedServers = ReturnType<typeof createEmbeddedProtocolServers>;
+  let embeddedServers: Promise<EmbeddedServers> | undefined;
+  const loadEmbeddedServers = (): Promise<EmbeddedServers> => (embeddedServers ??= import('./mcp-acp-embed.js').then((m) => m.createEmbeddedProtocolServers({
     run: async (input) => runConfiguredAgent({ ...input, systemPrompt: input.systemPrompt ?? '' }),
     agentId: options.agentId ?? 'crowclaw-mcp-server',
     version,
-    ownerToken: embeddedMcpOwnerToken,
+    ownerToken: embeddedMcpOwnerCapability,
     sessionStore: store,
     toolCatalog: tools,
+  })));
+  const embeddedMcpServer = {
+    getVisibleTools: async (callerToken?: string) => (await loadEmbeddedServers()).embeddedMcpServer.getVisibleTools(callerToken),
+    handleRequest: async (request: Parameters<EmbeddedServers['embeddedMcpServer']['handleRequest']>[0]) =>
+      (await loadEmbeddedServers()).embeddedMcpServer.handleRequest(request),
+  };
+  const embeddedAcpServer = {
+    handleRequest: async (request: Parameters<EmbeddedServers['embeddedAcpServer']['handleRequest']>[0]) =>
+      (await loadEmbeddedServers()).embeddedAcpServer.handleRequest(request),
+  };
+
+  const deliverToGateway = createGatewayDelivery({
+    configStore,
+    eventBus,
+    gatewayActivityLog,
   });
 
   const { getGatewayAccessPolicy, enforceGatewayAccess } = createGatewayAccessController({
     configStore,
     eventBus,
     gatewayActivityLog,
-  });
-
-  const deliverToGateway = createGatewayDelivery({
-    configStore,
-    eventBus,
-    gatewayActivityLog,
+    // Tell an unpaired sender their code in the private chat they wrote
+    // from. Only Telegram replies to the sender's own chat today; other
+    // platforms show the code in the dashboard's pairing list.
+    notifyPairing: (message, code, isGroup) => {
+      if (isGroup || message.platform !== 'telegram' || !message.channelId) return;
+      void deliverToGateway(
+        { platform: 'telegram', config: { chatId: String(message.channelId) } },
+        pairingCodeMessage(code),
+      ).catch(() => { /* listed in the dashboard either way */ });
+    },
   });
 
   const { schedulerExecutor, autonomousScheduler } = createRuntimeScheduler({
@@ -495,6 +591,16 @@ export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
     log,
   });
   const publicUrl = configureTelegramWebhookStartup({ options, runtimeEnv, configStore, log });
+  const auth = createAuthService({
+    getDashboardToken: () => dashboardToken,
+    getSessionSecret: () => sessionSecret,
+    getOidcClientSecret: () => oidcClientSecret,
+    getPublicUrl: () => configStore.getPublicUrl() || publicUrl,
+    whois: (options as NodeRuntimeOptions & { authWhois?: TailscaleWhois }).authWhois
+      ?? (readTailscaleSettings(runtimeEnv).enabled ? createLocalApiWhois() : undefined),
+    log,
+    onSessionRevoked: (sid) => { wsManager.closeAuthSession(sid); },
+  });
 
   // #338 (v0.9.0 Hermes parity): one-shot orphan/stale checkpoint sweep at
   // startup. Reads the known session ids out of the live store so anything
@@ -543,6 +649,13 @@ export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
     sessionMutex,
     eventBus,
     feedbackLedger,
+    // v0.10.0: lets in-process transports (the CLI's long-poll GatewayRunner)
+    // reuse the webhook path's access policy, idempotency store and debouncer.
+    gatewayIngress: {
+      enforceAccess: enforceGatewayAccess,
+      idempotencyStore: gatewayIdempotencyStore,
+      debouncer: gatewayDebouncer,
+    },
     shutdown,
     autoResumeStartupReady,
     // v0.7.1: exposed so Node entry-points (serve-local.mjs) can wire an
@@ -551,9 +664,14 @@ export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
     // unavailable on Node, so this is the only route for live events on
     // the Node host.
     wsManager,
+    // Identity/session layer. Hosts can wire a Tailscale LocalAPI whois via
+    // `auth.setWhois(fn)` after construction.
+    auth,
     fetch: createRuntimeRouteHandler({
       options,
       runtimeEnv,
+      auth,
+      embeddedMcpOwnerCapability,
       dashboardTokenReady: () => dashboardTokenReady,
       dashboardToken: () => dashboardToken,
       secretLoadError: () => secretLoadError,

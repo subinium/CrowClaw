@@ -1,4 +1,3 @@
-import { execFile } from 'node:child_process';
 import { McpJsonRpcStdioTransport, type McpStdioServerConfig } from './stdio-transport.js';
 import { McpClient, type McpClientOptions } from './index.js';
 
@@ -204,6 +203,9 @@ export async function verifyPresetAvailability(presetName: string): Promise<{
 
   // All current presets use npx — check if npx exists
   const command = 'npx';
+  // Loaded on use: presets ship in the Worker bundle, where
+  // node:child_process is only a nodejs_compat stub.
+  const { execFile } = await import('node:child_process');
   const commandExists = await new Promise<boolean>((resolve) => {
     execFile('which', [command], (error) => {
       resolve(!error);

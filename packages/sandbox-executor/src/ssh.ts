@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import type { SandboxClient, SandboxCommandResult } from './index.js';
 
 export interface SshExecutorOptions {
@@ -46,6 +45,9 @@ export class SshExecutor implements SandboxClient {
 
     sshArgs.push(target, remoteCommand);
 
+    // Loaded on use: this module is bundled into the Worker, where
+    // node:child_process is only a nodejs_compat stub.
+    const { spawn } = await import('node:child_process');
     return new Promise<SandboxCommandResult>((resolve) => {
       const child = spawn('ssh', sshArgs, {
         stdio: ['ignore', 'pipe', 'pipe'],

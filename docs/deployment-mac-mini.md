@@ -9,8 +9,9 @@ itself.
 - macOS with Node.js 22 or newer.
 - A checked-out CrowClaw repository.
 - `npm ci && npm run build` completed in the repository.
-- Optional: Tailscale installed and connected when the service should be
-  reachable only over a tailnet.
+- Optional: Tailscale installed and connected, with MagicDNS and HTTPS
+  Certificates enabled, when the service should be reachable only over a
+  tailnet.
 
 ## Install
 
@@ -38,14 +39,17 @@ The generated plist uses:
 Recommended values:
 
 ```bash
+HOST=127.0.0.1
 PORT=8787
 CROWCLAW_DATA_DIR=$HOME/Library/Application Support/CrowClaw/data
 CROWCLAW_DASHBOARD_TOKEN=replace-with-a-long-random-token
 OPENAI_API_KEY=sk-...
 ```
 
-If the service is reachable beyond localhost, keep
-`CROWCLAW_DASHBOARD_TOKEN` set.
+`scripts/docker-serve.mjs` binds `HOST`, which defaults to `0.0.0.0` (all
+interfaces). Set `HOST=127.0.0.1` unless other machines must connect directly.
+If the service is reachable beyond localhost, including through
+`tailscale serve`, keep `CROWCLAW_DASHBOARD_TOKEN` set.
 
 ## Power Settings
 
@@ -61,21 +65,48 @@ process holds an idle assertion while it is running on AC power.
 
 ## Tailscale
 
-For tailnet-only access, prefer CrowClaw's direct Tailscale bind mode:
+The launchd job runs `scripts/docker-serve.mjs`, which binds `HOST` (default
+`0.0.0.0`, all interfaces) on `PORT` and does not read
+`CROWCLAW_BIND_TAILNET_ONLY`. For tailnet-only access, keep CrowClaw on
+loopback and let Tailscale serve it over HTTPS. Add to the environment file:
 
 ```bash
-CROWCLAW_BIND_TAILNET_ONLY=1 crowclaw serve --port 8787
+HOST=127.0.0.1
+PORT=8787
+CROWCLAW_DASHBOARD_TOKEN=replace-with-a-long-random-token
+# Optional: trust Tailscale identity headers from serve (docs/auth-sso.md)
+# CROWCLAW_AUTH_TAILSCALE=1
+CROWCLAW_TRUSTED_PROXIES=127.0.0.1,::1
 ```
 
-Keep `CROWCLAW_DASHBOARD_TOKEN` set. If the agent must call internal tailnet
-HTTP services, opt in with:
+Then publish it on the tailnet once (the config persists in tailscaled):
+
+```bash
+crowclaw tailnet serve --port 8787   # tailscale serve --bg --https=443 http://127.0.0.1:8787
+crowclaw tailnet status              # prints https://<mac-mini>.<tailnet>.ts.net
+```
+
+Requirements: MagicDNS and HTTPS Certificates enabled for the tailnet. With
+the Tailscale GUI app there is no LocalAPI socket, so `crowclaw tailnet` uses
+the CLI. If `tailscale` is not on `PATH`, set
+`CROWCLAW_TAILSCALE_BIN=/Applications/Tailscale.app/Contents/MacOS/Tailscale`.
+
+Because serve does not need tailscaled at CrowClaw's startup, this also avoids
+login-time ordering races between launchd agents. `crowclaw doctor` checks that
+serve points at port 8787 and warns about Funnel exposure.
+
+Binding the tailnet IP directly (`HOST=100.x.y.z`, or
+`CROWCLAW_BIND_TAILNET_ONLY=1` with `crowclaw serve`) also works, but it serves
+plain HTTP, browsers will not keep the dashboard login cookie, and identity
+headers are unavailable. If the agent must call internal tailnet HTTP services,
+opt in with:
 
 ```bash
 CROWCLAW_TAILNET_ALLOWLIST=100.64.0.0/10,fd7a:115c:a1e0::/48
 ```
 
-See [deployment-tailscale.md](./deployment-tailscale.md) for the full threat
-model and proxy options.
+See [deployment-tailscale.md](./deployment-tailscale.md) for the patterns,
+Funnel guardrails, ACL grants, and troubleshooting.
 
 Tailscale gives network isolation, not application authentication. Keep the
 dashboard token configured for tailnet and public deployments.

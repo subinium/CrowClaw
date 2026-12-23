@@ -1,50 +1,42 @@
 /**
- * `<crowclaw-shortcut-help>` — searchable modal listing every keyboard
- * binding (v0.8.1 #248).
- *
- * Triggered by the global `?` shortcut (wired by Agent A7 in
- * `lib/keyboard.ts`). Bindings come from the `SHORTCUTS` constant exported
- * from that same module — Agent A7 owns the data, this file owns the
- * presentation.
- *
- * UI:
- *   - Modal `<div role="dialog" aria-modal="true" aria-labelledby="...">`.
- *   - Search input filters by label, key combo, or group name.
- *   - Bindings grouped (Navigation / Chat / Inspector / Power user).
- *   - Each row: kbd-style key combo on the left, description on the right.
- *
- * Behaviour:
- *   - Escape closes.
- *   - Focus is trapped inside the dialog while open.
- *   - Backdrop click closes.
+ * `<crowclaw-shortcut-help>`: searchable sheet listing every keyboard
+ * binding. app.ts mounts it while `crowclaw:open-shortcut-help` is active;
+ * it opens on mount and dispatches `crowclaw:close-shortcut-help` when
+ * dismissed (Escape, backdrop, close button). Data comes from SHORTCUTS in
+ * lib/keyboard.ts; this file only owns presentation.
  */
 
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, state, query } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
+import type { ShortcutBinding as KeyboardShortcut } from '../lib/keyboard.js';
+import './icon.js';
 
-/**
- * Keyboard binding shape. Mirror of what `lib/keyboard.ts` exports as
- * `SHORTCUTS` (Agent A7). Re-declared locally so this file stays
- * type-safe even before A7 lands.
- */
+/** Display row derived from a keyboard.ts SHORTCUTS entry. */
 export interface ShortcutBinding {
-  /** Human-readable description (e.g., "Open command palette"). */
   label: string;
-  /**
-   * Visible key tokens, rendered each in its own <kbd>. E.g. `['⌘', 'K']`
-   * or `['Shift', '?']`. Order is preserved.
-   */
+  /** Visible key tokens, each rendered in its own <kbd>, e.g. ['Ctrl', 'K']. */
   keys: string[];
-  /** Group bucket — used to sort rows into sections. */
-  group: 'Navigation' | 'Chat' | 'Inspector' | 'Power user';
+  group: KeyboardShortcut['group'];
 }
 
-// Type-only import so we keep a typed handle on `SHORTCUTS` without forcing
-// the module to be present at load time. The runtime fallback below covers
-// the case where Agent A7 hasn't shipped yet.
-type ShortcutsModule = {
-  SHORTCUTS?: ShortcutBinding[];
-};
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '');
+
+/** 'cmd+k' -> ['Cmd'|'Ctrl', 'K']; 'g c' -> ['G', 'C']. */
+export function keyTokens(combo: string): string[] {
+  const parts = combo.includes(' ') ? combo.split(' ') : combo.split('+');
+  return parts.map((p) => {
+    const k = p.toLowerCase();
+    if (k === 'cmd' || k === 'meta') return IS_MAC ? '\u2318' : 'Ctrl';
+    if (k === 'shift') return IS_MAC ? '\u21e7' : 'Shift';
+    if (k === 'alt' || k === 'option') return IS_MAC ? '\u2325' : 'Alt';
+    return p.length === 1 ? p.toUpperCase() : p;
+  });
+}
+
+export function toBinding(s: KeyboardShortcut): ShortcutBinding {
+  return { label: s.description, keys: keyTokens(s.key), group: s.group };
+}
 
 const GROUPS: ShortcutBinding['group'][] = [
   'Navigation',
@@ -55,10 +47,10 @@ const GROUPS: ShortcutBinding['group'][] = [
 
 @customElement('crowclaw-shortcut-help')
 export class CrowClawShortcutHelp extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: contents;
-      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif);
+      font-family: var(--font-sans);
     }
 
     /* v0.8.4 #245: dropped the legacy glass blur per the visual-reset
@@ -66,12 +58,12 @@ export class CrowClawShortcutHelp extends LitElement {
     .overlay {
       position: fixed;
       inset: 0;
-      z-index: 1400;
+      z-index: var(--z-modal);
       display: none;
       align-items: flex-start;
       justify-content: center;
       padding-top: 12vh;
-      background: var(--bg-overlay, rgba(0, 0, 0, 0.55));
+      background: var(--backdrop);
     }
     .overlay.on { display: flex; }
 
@@ -80,25 +72,25 @@ export class CrowClawShortcutHelp extends LitElement {
       max-height: 76vh;
       display: flex;
       flex-direction: column;
-      background: var(--surface-2, var(--bg-secondary, #13131a));
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      border-radius: var(--radius-lg, 12px);
-      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-lg);
       overflow: hidden;
     }
 
     .header {
       display: flex;
       align-items: center;
-      gap: var(--sp-3, 12px);
-      padding: var(--sp-4, 16px) var(--sp-5, 20px);
-      border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+      gap: var(--sp-3);
+      padding: var(--sp-4) var(--sp-5);
+      border-bottom: 1px solid var(--border);
     }
     .title {
       flex: 1;
-      font-size: var(--text-lg, 16px);
-      font-weight: 600;
-      color: var(--text, var(--text-primary, #ededef));
+      font-size: var(--text-lg);
+      font-weight: var(--weight-semibold);
+      color: var(--text);
       margin: 0;
     }
     .close {
@@ -108,70 +100,71 @@ export class CrowClawShortcutHelp extends LitElement {
       width: 28px;
       height: 28px;
       background: transparent;
-      color: var(--text-muted, #8e8e93);
+      color: var(--text-muted);
       border: none;
-      border-radius: var(--radius-sm, 6px);
+      border-radius: var(--radius-sm);
       cursor: pointer;
       font-family: inherit;
     }
     .close:hover {
-      color: var(--text, var(--text-primary, #ededef));
-      background: var(--surface-1, rgba(255, 255, 255, 0.04));
+      color: var(--text);
+      background: var(--surface-1);
     }
     .close:focus { outline: none; }
     .close:focus-visible {
-      outline: 2px solid var(--accent, #5b8def);
-      outline-offset: 2px;
+      outline: var(--focus-ring);
+      outline-offset: var(--focus-ring-offset);
     }
 
     .search-wrap {
       display: flex;
       align-items: center;
-      gap: var(--sp-2, 8px);
-      padding: var(--sp-3, 12px) var(--sp-5, 20px);
-      border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.06));
+      gap: var(--sp-2);
+      padding: var(--sp-3) var(--sp-5);
+      border-bottom: 1px solid var(--border);
     }
+    .search-wrap:focus-within { box-shadow: inset 0 -2px 0 var(--accent); }
     .search-input {
       flex: 1;
       background: transparent;
       border: none;
       outline: none;
       font-family: inherit;
-      color: var(--text, var(--text-primary, #ededef));
-      font-size: var(--text-sm, 13px);
+      color: var(--text);
+      font-size: var(--text-sm);
     }
-    .search-input::placeholder { color: var(--text-muted, #8e8e93); }
+    .search-input::placeholder { color: var(--text-muted); }
 
     .body {
       flex: 1;
       overflow-y: auto;
-      padding: var(--sp-3, 12px) 0;
+      padding: var(--sp-3) 0;
     }
 
     .group {
-      padding: var(--sp-2, 8px) var(--sp-5, 20px) var(--sp-2, 8px);
+      padding: var(--sp-2) var(--sp-5) var(--sp-2);
     }
     .group-label {
-      font-size: 10px;
-      font-weight: 600;
+      font-size: var(--text-2xs);
+      font-weight: var(--weight-semibold);
       letter-spacing: 0.6px;
       text-transform: uppercase;
-      color: var(--text-muted, #8e8e93);
-      margin: 0 0 var(--sp-2, 8px) 0;
+      color: var(--text-muted);
+      margin: 0 0 var(--sp-2) 0;
     }
 
     .row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: var(--sp-3, 12px);
-      padding: 6px 0;
+      gap: var(--sp-3);
+      padding: var(--sp-1-5) 0;
     }
     .row .desc {
       flex: 1;
       min-width: 0;
-      color: var(--text, var(--text-primary, #ededef));
-      font-size: var(--text-sm, 13px);
+      color: var(--text);
+      font-size: var(--text-sm);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -180,7 +173,7 @@ export class CrowClawShortcutHelp extends LitElement {
     .keys {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
+      gap: var(--sp-1);
       flex-shrink: 0;
     }
     kbd {
@@ -189,25 +182,24 @@ export class CrowClawShortcutHelp extends LitElement {
       justify-content: center;
       min-width: 22px;
       height: 22px;
-      padding: 0 6px;
-      background: var(--surface-1, rgba(255, 255, 255, 0.04));
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      border-radius: var(--radius-sm, 6px);
-      font-family: var(--font-mono, ui-monospace, monospace);
-      font-size: 11px;
-      color: var(--text, var(--text-primary, #ededef));
-      box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.3);
+      padding: 0 var(--sp-1-5);
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--text);
+      box-shadow: inset 0 -1px 0 var(--border-strong);
     }
 
     .empty {
-      padding: var(--sp-8, 32px) var(--sp-5, 20px);
+      padding: var(--sp-8) var(--sp-5);
       text-align: center;
-      color: var(--text-muted, #8e8e93);
-      font-size: var(--text-sm, 13px);
+      color: var(--text-muted);
+      font-size: var(--text-sm);
     }
-  `;
+  `];
 
-  /** Toggle visibility from the outside (Agent A7's keyboard listener). */
   @state() open = false;
   @state() private _query = '';
   @state() private _bindings: ShortcutBinding[] = [];
@@ -215,7 +207,6 @@ export class CrowClawShortcutHelp extends LitElement {
   @query('.search-input') private _input!: HTMLInputElement;
   @query('.panel') private _panel!: HTMLElement;
 
-  /** Public API mirroring command-palette so A7 can `.show()` / `.hide()`. */
   show(): void {
     if (this.open) return;
     this.open = true;
@@ -227,17 +218,19 @@ export class CrowClawShortcutHelp extends LitElement {
     if (!this.open) return;
     this.open = false;
     this._query = '';
+    this.dispatchEvent(new CustomEvent('crowclaw:close-shortcut-help', { bubbles: true, composed: true }));
+  }
+
+  firstUpdated(): void {
+    this.show();
   }
 
   private async _loadBindings(): Promise<void> {
     if (this._bindings.length > 0) return;
     try {
-      const mod: ShortcutsModule = await import('../lib/keyboard.js');
-      if (Array.isArray(mod.SHORTCUTS)) {
-        this._bindings = mod.SHORTCUTS;
-      }
+      const mod = await import('../lib/keyboard.js');
+      this._bindings = mod.SHORTCUTS.map(toBinding);
     } catch {
-      // A7 hasn't published SHORTCUTS yet — render empty state.
       this._bindings = [];
     }
   }

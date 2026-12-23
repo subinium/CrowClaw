@@ -1,5 +1,6 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 
 /**
  * v0.8.0 (#231) — `<crowclaw-reasoning-block>`.
@@ -24,56 +25,56 @@ import { customElement, property, state } from 'lit/decorators.js';
  */
 @customElement('crowclaw-reasoning-block')
 export class CrowClawReasoningBlock extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: block;
-      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif);
-      margin: var(--sp-2, 8px) 0;
+      font-family: var(--font-sans);
+      margin: var(--sp-2) 0;
     }
 
     .wrap {
-      background: var(--surface-1, rgba(255, 255, 255, 0.03));
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.06));
-      border-radius: var(--radius-md, 8px);
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
       overflow: hidden;
-      transition: border-color var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      transition: border-color var(--duration-fast) var(--ease-spring);
     }
 
     .wrap.streaming {
-      border-color: rgba(224, 85, 69, 0.25);
+      border-color: var(--accent-border);
     }
 
     button.toggle {
       display: flex;
       align-items: center;
-      gap: var(--sp-2, 8px);
+      gap: var(--sp-2);
       width: 100%;
-      padding: var(--sp-2, 8px) var(--sp-3, 12px);
+      padding: var(--sp-2) var(--sp-3);
       background: transparent;
       border: 0;
       cursor: pointer;
-      color: var(--text-muted, #8a8a8e);
+      color: var(--text-muted);
       font-family: inherit;
-      font-size: var(--text-xs, 12px);
-      font-weight: 500;
+      font-size: var(--text-xs);
+      font-weight: var(--weight-medium);
       text-align: left;
       letter-spacing: 0.01em;
       text-transform: uppercase;
     }
 
     button.toggle:hover {
-      color: var(--text-primary, #ededef);
+      color: var(--text);
     }
 
     button.toggle:focus-visible {
-      outline: 2px solid var(--accent, #5b8def);
+      outline: var(--focus-ring);
       outline-offset: -2px;
     }
 
     .chevron {
       width: 10px;
       height: 10px;
-      transition: transform var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      transition: transform var(--duration-fast) var(--ease-spring);
       flex-shrink: 0;
       color: currentColor;
     }
@@ -91,9 +92,9 @@ export class CrowClawReasoningBlock extends LitElement {
     }
 
     .meta {
-      font-size: var(--text-xs, 12px);
-      color: var(--text-muted, #8a8a8e);
-      font-weight: 400;
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+      font-weight: var(--weight-regular);
       text-transform: none;
       letter-spacing: normal;
       flex-shrink: 0;
@@ -103,7 +104,7 @@ export class CrowClawReasoningBlock extends LitElement {
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: var(--accent, #5b8def);
+      background: var(--accent);
       animation: pulse 1s ease-in-out infinite;
       flex-shrink: 0;
     }
@@ -114,10 +115,10 @@ export class CrowClawReasoningBlock extends LitElement {
     }
 
     .body {
-      padding: 0 var(--sp-3, 12px) var(--sp-3, 12px);
-      border-top: 1px solid var(--border, rgba(255, 255, 255, 0.06));
-      color: var(--text-secondary, #c0c0c4);
-      font-size: var(--text-xs, 12px);
+      padding: 0 var(--sp-3) var(--sp-3);
+      border-top: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: var(--text-xs);
       line-height: 1.55;
       white-space: pre-wrap;
       word-break: break-word;
@@ -126,10 +127,10 @@ export class CrowClawReasoningBlock extends LitElement {
     }
 
     .body.empty {
-      color: var(--text-muted, #8a8a8e);
+      color: var(--text-muted);
       font-style: italic;
     }
-  `;
+  `];
 
   /** Reasoning tag (e.g. `plan`, `reasoning`, `reflection`, `thinking`). */
   @property({ type: String }) tag = '';

@@ -4,9 +4,11 @@ import { readFile, writeFile, mkdir, access, constants, appendFile, copyFile, re
 import { existsSync, readFileSync, writeFileSync, appendFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
-import { spawnSync as nodeSpawnSync } from 'node:child_process';
+import { resolveTailnetBindHost, resolveTailnetBindHostAsync, runTailnetCommand, runTailnetDoctorChecks } from './commands/tailnet.js';
+import type { TailnetDoctorOptions } from './commands/tailnet.js';
 import type { NodeRuntimeOptions } from '@crowclaw/runtime-node';
-import { GatewayRunner, type GatewayStatus } from '@crowclaw/gateway';
+// Type-only: the gateway barrel is loaded on demand in autoStartGateway().
+import type { GatewayRunner, GatewayStatus } from '@crowclaw/gateway';
 
 const CLI_VERSION: string = (() => {
   try {
@@ -76,6 +78,7 @@ async function autoStartGateway(onMessage?: (msg: import('@crowclaw/gateway').No
   const platforms = await resolveGatewayTokens();
   if (platforms.length === 0) return [];
 
+  const { GatewayRunner } = await import('@crowclaw/gateway');
   const runner = new GatewayRunner({
     platforms,
     onMessage,
@@ -166,7 +169,10 @@ export type CliCommandName =
   // v0.9.0 Hermes parity:
   | 'oneshot'      // #332: crowclaw -z "<prompt>"
   | 'update'       // #332: crowclaw update [--check] [--backup]
-  | 'debug-share'; // sibling Agent A — registered here so the dispatch table is complete
+  | 'debug-share' // sibling Agent A — registered here so the dispatch table is complete
+  // v0.10.0:
+  | 'tailnet'      // crowclaw tailnet status|serve|unserve|whois
+  | 'harness';     // crowclaw harness export|import
 
 export interface ParsedCliCommand {
   command: CliCommandName;
@@ -174,6 +180,8 @@ export interface ParsedCliCommand {
   sessionId?: string;
   continueSession?: boolean;
   port?: number;
+  /** `serve --host`: interface to bind (default 127.0.0.1). */
+  host?: string;
   noOnboarding?: boolean;
   noResume?: boolean;
   gatewaySubcommand?: string;
@@ -225,6 +233,12 @@ export interface ParsedCliCommand {
   // Agent A sibling (#293): `crowclaw debug-share`. Parsed here so dispatch
   // is unified; the actual handler lives in `commands/debug-share.ts`.
   debugShareArgs?: string[];
+  // v0.10.0: `crowclaw tailnet <subcommand> [...args]`; handler in `commands/tailnet.ts`.
+  tailnetSubcommand?: string;
+  tailnetArgs?: string[];
+  // `crowclaw harness <export|import> [...args]`; handler in `commands/harness.ts`.
+  harnessSubcommand?: string;
+  harnessArgs?: string[];
 }
 
 export interface CliRuntimeLike {
@@ -243,48 +257,29 @@ export interface CliRunOptions {
   runtimeOptions?: NodeRuntimeOptions;
 }
 
-export interface TailnetBindPlan {
-  hostname?: string;
-  source: 'disabled' | 'tailscale' | 'fallback';
-  warning?: string;
-}
-
-export function resolveTailnetBindHost(options: {
-  env?: Record<string, string | undefined>;
-  fallbackHost?: string;
-  spawnSync?: (command: string, args: string[], options: { encoding: 'utf-8' }) => { stdout?: string; stderr?: string; status?: number | null; error?: { message?: string } };
-} = {}): TailnetBindPlan {
-  const env = options.env ?? process.env;
-  if (env.CROWCLAW_BIND_TAILNET_ONLY !== '1' && env.CROWCLAW_BIND_TAILNET_ONLY !== 'true') {
-    return { source: 'disabled', ...(options.fallbackHost ? { hostname: options.fallbackHost } : {}) };
-  }
-  const spawn = options.spawnSync ?? nodeSpawnSync;
-  const explicit = env.CROWCLAW_TAILNET_HOST ?? env.CROWCLAW_TAILNET_IP;
-  if (explicit?.trim()) {
-    return { hostname: explicit.trim(), source: 'tailscale' };
-  }
-  try {
-    const result = spawn('tailscale', ['ip', '-4'], { encoding: 'utf-8' });
-    const stdout = typeof result.stdout === 'string' ? result.stdout : result.stdout?.toString('utf-8');
-    const stderr = typeof result.stderr === 'string' ? result.stderr : result.stderr?.toString('utf-8');
-    const address = stdout?.trim().split(/\s+/).find(Boolean);
-    if (result.status === 0 && address) {
-      return { hostname: address, source: 'tailscale' };
-    }
-    const detail = result.error?.message ?? stderr?.trim() ?? `exit ${result.status ?? 'unknown'}`;
-    return {
-      ...(options.fallbackHost ? { hostname: options.fallbackHost } : {}),
-      source: 'fallback',
-      warning: `CROWCLAW_BIND_TAILNET_ONLY=1 but tailscale ip -4 failed: ${detail}`,
-    };
-  } catch (err: unknown) {
-    return {
-      ...(options.fallbackHost ? { hostname: options.fallbackHost } : {}),
-      source: 'fallback',
-      warning: `CROWCLAW_BIND_TAILNET_ONLY=1 but tailscale ip -4 failed: ${err instanceof Error ? err.message : String(err)}`,
-    };
-  }
-}
+// Tailnet bind resolution moved to commands/tailnet.ts (v0.10.0); re-exported
+// here under the same names for compatibility.
+export {
+  resolveTailnetBindHost,
+  resolveTailnetBindHostAsync,
+  runTailnetCommand,
+  runTailnetDoctorChecks,
+  renderTailnetHelp,
+  buildTailscaleServeArgs,
+  buildTailscaleUnserveArgs,
+  funnelAuthGuard,
+} from './commands/tailnet.js';
+export type {
+  TailnetBindPlan,
+  TailnetBindOptions,
+  TailnetBindAsyncOptions,
+  TailnetClientLike,
+  TailnetCommandDeps,
+  TailnetCommandResult,
+  TailnetDoctorOptions,
+  TailnetDoctorResult,
+  TailnetRunner,
+} from './commands/tailnet.js';
 
 /**
  * Distinct exit codes for the CLI process. Documented in `--help`.
@@ -728,6 +723,26 @@ export function parseCliArgs(argv: string[]): ParsedCliCommand {
     };
   }
 
+  // v0.10.0: `tailnet [status|serve|unserve|whois|help] [...args]`. Flags are
+  // parsed by `commands/tailnet.ts` so this table stays small.
+  if (first === 'harness') {
+    return {
+      command: 'harness',
+      harnessSubcommand: rest[0],
+      harnessArgs: rest.slice(1),
+    };
+  }
+
+  if (first === 'tailnet') {
+    return {
+      command: 'tailnet',
+      tailnetSubcommand: rest[0] ?? 'status',
+      tailnetArgs: rest.slice(1),
+      noOnboarding,
+      noResume,
+    };
+  }
+
   // gateway — supports subcommands: status, connect <platform>
   if (first === 'gateway') {
     const gatewaySubcommand = rest[0] ?? 'status';
@@ -851,16 +866,20 @@ export function parseCliArgs(argv: string[]): ParsedCliCommand {
     };
   }
 
-  // serve — supports --port
+  // serve — supports --port and --host
   if (first === 'serve') {
     let port: number | undefined;
+    let host: string | undefined;
     for (let i = 0; i < rest.length; i += 1) {
       if (rest[i] === '--port' && rest[i + 1] !== undefined) {
         port = parseInt(rest[i + 1]!, 10);
         i += 1;
+      } else if (rest[i] === '--host' && rest[i + 1] !== undefined) {
+        host = rest[i + 1]!.trim() || undefined;
+        i += 1;
       }
     }
-    return { command: 'serve', port, noOnboarding, noResume };
+    return { command: 'serve', port, ...(host ? { host } : {}), noOnboarding, noResume };
   }
 
   // chat subcommand or -q flag at top level
@@ -933,6 +952,12 @@ export function renderCliHelp(): string {
     '  serve               Start HTTP server + dashboard',
     '  gateway status      Show gateway platform connection status',
     '  gateway connect <p> Connect a platform (e.g., telegram)',
+    '  tailnet status      Show Tailscale state, MagicDNS URL and serve/funnel exposure',
+    '  tailnet serve       Expose CrowClaw on tailnet HTTPS via `tailscale serve` (--port --https --funnel --dry-run)',
+    '  tailnet unserve     Remove the `tailscale serve` handler (--https 443)',
+    '  tailnet whois <ip>  Show the Tailscale user and node behind a tailnet IP[:port]',
+    '  harness export [f]  Write the harness document (prompt order, models, skills, tools, presets) as JSON',
+    '  harness import <f>  Validate and apply a hand-edited harness document (--dry-run shows the diff only)',
     '  migrate import      Import Hermes/OpenClaw config, memories, personas, skills',
     '  mcp list            List connected MCP servers',
     '  mcp auth <provider> Authenticate with an MCP provider (github, slack, google)',
@@ -961,6 +986,7 @@ export function renderCliHelp(): string {
     '  --no-onboarding     Skip first-run wizard',
     '  --no-resume         Disable startup auto-resume from in-progress checkpoints',
     '  --port N            Server port (default: 3117)',
+    '  --host ADDR         Bind address for serve (default: 127.0.0.1; env CROWCLAW_HOST)',
     '',
     'Session actions (REST):',
     '  POST /api/sessions/<id>/stop      Abort an active session (200 stopped, 202 pending)',
@@ -1278,7 +1304,12 @@ function padLabel(label: string, width = 16): string {
   return `${label} ${dots}`;
 }
 
-export async function runDoctor(runtime: CliRuntimeLike): Promise<DoctorReport> {
+export interface DoctorOptions {
+  /** Tailscale probes (injectable for tests); `false` skips the Tailscale section. */
+  tailnet?: TailnetDoctorOptions | false;
+}
+
+export async function runDoctor(runtime: CliRuntimeLike, options: DoctorOptions = {}): Promise<DoctorReport> {
   const checks: DoctorCheckResult[] = [];
   const issues: string[] = [];
 
@@ -1447,6 +1478,17 @@ export async function runDoctor(runtime: CliRuntimeLike): Promise<DoctorReport> 
     }
   } catch {
     checks.push({ name: 'Dashboard', status: 'warn', detail: 'Not available' });
+  }
+
+  // 8. Tailscale (optional). Best-effort: a probe failure never breaks the report.
+  if (options.tailnet !== false) {
+    try {
+      const tailnet = await runTailnetDoctorChecks(options.tailnet ?? {});
+      checks.push(...tailnet.checks);
+      issues.push(...tailnet.issues);
+    } catch {
+      checks.push({ name: 'Tailscale', status: 'warn', detail: 'Could not run Tailscale checks' });
+    }
   }
 
   return { checks, issues };
@@ -2047,6 +2089,15 @@ async function runFormattedTools(runtime: CliRuntimeLike): Promise<string> {
 
 // Helper: create authenticated request using CROWCLAW_DASHBOARD_TOKEN if available.
 // Used by all CLI functions that call runtime.fetch.
+async function runHarnessCli(runtime: CliRuntimeLike, parsed: ParsedCliCommand): Promise<{ output: string; exitCode: number }> {
+  const [{ runHarnessCommand }, fs] = await Promise.all([import('./commands/harness.js'), import('node:fs/promises')]);
+  return runHarnessCommand(runtime, parsed.harnessSubcommand, parsed.harnessArgs ?? [], {
+    readFile: (path) => fs.readFile(path, 'utf-8'),
+    writeFile: (path, content) => fs.writeFile(path, content, 'utf-8'),
+    buildRequest: cliRequest,
+  });
+}
+
 function cliRequest(url: string, init?: RequestInit): Request {
   const dashToken = (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process?.env?.CROWCLAW_DASHBOARD_TOKEN;
   const headers = new Headers(init?.headers);
@@ -2997,8 +3048,20 @@ export async function runCli(argv: string[], options: CliRunOptions = {}): Promi
   if (parsed.command === 'migrate') {
     return runMigrateCommand(parsed);
   }
+  if (parsed.command === 'tailnet') {
+    // Talks to tailscaled only; no runtime needed.
+    const result = await runTailnetCommand(parsed.tailnetSubcommand, parsed.tailnetArgs ?? []);
+    if (result.exitCode !== 0) process.exitCode = result.exitCode;
+    return result.output;
+  }
 
   const runtime = options.runtime ?? await lazyCreateRuntime(runtimeOptionsForParsed(parsed, options.runtimeOptions));
+
+  if (parsed.command === 'harness') {
+    const result = await runHarnessCli(runtime, parsed);
+    if (result.exitCode !== 0) process.exitCode = result.exitCode;
+    return result.output;
+  }
 
   switch (parsed.command) {
     case 'status':
@@ -3560,18 +3623,9 @@ export async function startRepl(options: ReplOptions = {}): Promise<void> {
 
   // Auto-start gateway if tokens are configured
   const gatewayStatuses = await autoStartGateway(async (msg) => {
-    // Forward gateway messages through the runtime agent loop
-    try {
-      const response = await runtime.fetch(cliRequest(`http://localhost/api/sessions/gateway-${msg.platform}-${msg.channelId}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ message: msg.text }),
-      }));
-      const data = await response.json() as { reply?: string; message?: string };
-      return data.reply ?? data.message ?? '';
-    } catch {
-      return 'Sorry, I encountered an error processing your message.';
-    }
+    // Same session key, access policy, idempotency and debounce as the webhook path.
+    const { createCliGatewayDispatcher } = await import('./gateway-dispatch.js');
+    return createCliGatewayDispatcher(runtime, { buildRequest: cliRequest })(msg);
   });
 
   if (gatewayStatuses.length > 0) {
@@ -3656,148 +3710,56 @@ export async function startRepl(options: ReplOptions = {}): Promise<void> {
   rl.close();
 }
 
-export async function runServe(options: CliRunOptions & { port?: number } = {}): Promise<void> {
+export async function runServe(options: CliRunOptions & { port?: number; host?: string } = {}): Promise<void> {
   const port = options.port ?? 3117;
-  const bindPlan = resolveTailnetBindHost({
+  // Plain HOST is deliberately ignored: shells commonly export it as the
+  // machine name, which would silently bind a LAN address.
+  const requestedHost = options.host?.trim() || process.env.CROWCLAW_HOST?.trim() || undefined;
+  const bindPlan = await resolveTailnetBindHostAsync({
     fallbackHost: options.runtimeOptions?.hostname,
   });
-  const runtimeOptions = bindPlan.hostname
-    ? { ...(options.runtimeOptions ?? {}), hostname: bindPlan.hostname }
-    : options.runtimeOptions;
+  if (bindPlan.fatal) {
+    // CROWCLAW_TAILNET_STRICT=1: refuse to start rather than bind loopback.
+    throw new Error(bindPlan.warning ?? 'CROWCLAW_TAILNET_STRICT=1 and no tailnet address could be resolved');
+  }
+  // Never fall through to "all interfaces": the runtime's localhost carve-outs
+  // must describe the address we actually bind.
+  const bindHost = bindPlan.hostname ?? requestedHost ?? '127.0.0.1';
+  const runtimeOptions: NodeRuntimeOptions = { ...(options.runtimeOptions ?? {}), hostname: bindHost };
   const runtime = options.runtime ?? await lazyCreateRuntime(runtimeOptions);
-
-  // Start an HTTP server that delegates to the runtime fetch handler
-  const { createServer } = await import('node:http');
-  const server = createServer(async (req, res) => {
-    try {
-      const url = new URL(req.url ?? '/', `http://localhost:${port}`);
-      const headers = new Headers();
-      for (const [key, value] of Object.entries(req.headers)) {
-        if (typeof value === 'string') headers.set(key, value);
-        else if (Array.isArray(value)) headers.set(key, value.join(', '));
-      }
-      // Pass the raw socket remote address into the runtime so the trusted-proxy
-      // check in getClientIp() can compare against CROWCLAW_TRUSTED_PROXIES.
-      // Strip any client-supplied value first — otherwise a caller could send
-      // `x-crowclaw-remote-addr: 127.0.0.1` to spoof it.
-      headers.delete('x-crowclaw-remote-addr');
-      if (req.socket?.remoteAddress) {
-        headers.set('x-crowclaw-remote-addr', req.socket.remoteAddress);
-      }
-
-      const bodyChunks: Buffer[] = [];
-      for await (const chunk of req) {
-        bodyChunks.push(chunk as Buffer);
-      }
-      const body = bodyChunks.length > 0 ? Buffer.concat(bodyChunks) : undefined;
-
-      const request = new Request(url.toString(), {
-        method: req.method ?? 'GET',
-        headers,
-        body: body && req.method !== 'GET' && req.method !== 'HEAD' ? body : undefined,
-      });
-
-      const response = await runtime.fetch(request);
-      res.writeHead(response.status, Object.fromEntries(response.headers.entries()));
-      const responseBody = await response.arrayBuffer();
-      res.end(Buffer.from(responseBody));
-    } catch (error: unknown) {
-      res.writeHead(500, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
-    }
-  });
+  const { serveNode, closeOnSignals } = await import('@crowclaw/runtime-node');
 
   // Auto-start gateway alongside serve
   const gatewayStatuses = await autoStartGateway(async (msg) => {
-    try {
-      const response = await runtime.fetch(cliRequest(`http://localhost/api/sessions/gateway-${msg.platform}-${msg.channelId}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ message: msg.text }),
-      }));
-      const data = await response.json() as { reply?: string; message?: string };
-      return data.reply ?? data.message ?? '';
-    } catch {
-      return 'Sorry, I encountered an error processing your message.';
-    }
+    // Same session key, access policy, idempotency and debounce as the webhook path.
+    const { createCliGatewayDispatcher } = await import('./gateway-dispatch.js');
+    return createCliGatewayDispatcher(runtime, { buildRequest: cliRequest })(msg);
   });
 
-  const onListening = () => {
-    const displayHost = bindPlan.hostname ?? 'localhost';
-    if (bindPlan.warning) stdout.write(`[network] ${bindPlan.warning}\n`);
-    if (bindPlan.source === 'tailscale' && bindPlan.hostname) {
-      stdout.write(`[network] Bound to Tailscale address ${bindPlan.hostname}\n`);
-    }
-    stdout.write(`CrowClaw server running at http://${displayHost}:${port}\n`);
-    stdout.write(`Dashboard at http://${displayHost}:${port}/dashboard\n`);
-    for (const gs of gatewayStatuses) {
-      if (gs.connected) {
-        const name = gs.botName ? `${gs.platform} (${gs.botName})` : gs.platform;
-        stdout.write(`Gateway: ${name} \x1b[32m\u2713\x1b[0m listening\n`);
-      } else if (gs.error && gs.error !== 'disabled') {
-        stdout.write(`Gateway: ${gs.platform} \x1b[31m\u2717\x1b[0m ${gs.error}\n`);
-      }
-    }
-    stdout.write('Press Ctrl+C to stop.\n');
-  };
-  if (bindPlan.hostname) {
-    server.listen(port, bindPlan.hostname, onListening);
-  } else {
-    server.listen(port, onListening);
+  const host = await serveNode(runtime, { port, hostname: bindHost });
+  const displayHost = bindHost.includes(':') ? `[${bindHost}]` : bindHost;
+  if (bindPlan.warning) stdout.write(`[network] ${bindPlan.warning}\n`);
+  if (bindPlan.source === 'tailscale' && bindPlan.hostname) {
+    stdout.write(`[network] Bound to Tailscale address ${bindPlan.hostname}\n`);
   }
-
-  // Track in-flight requests for graceful drain
-  let inFlight = 0;
-  const origListeners = server.listeners('request') as Array<(...args: unknown[]) => void>;
-  server.removeAllListeners('request');
-  for (const listener of origListeners) {
-    server.on('request', (req: unknown, res: unknown) => {
-      inFlight++;
-      const httpRes = res as import('node:http').ServerResponse;
-      httpRes.on('close', () => { inFlight--; });
-      listener(req, res);
-    });
+  stdout.write(`CrowClaw server running at http://${displayHost}:${host.port}\n`);
+  stdout.write(`Dashboard at http://${displayHost}:${host.port}/dashboard\n`);
+  for (const gs of gatewayStatuses) {
+    if (gs.connected) {
+      const name = gs.botName ? `${gs.platform} (${gs.botName})` : gs.platform;
+      stdout.write(`Gateway: ${name} \x1b[32m\u2713\x1b[0m listening\n`);
+    } else if (gs.error && gs.error !== 'disabled') {
+      stdout.write(`Gateway: ${gs.platform} \x1b[31m\u2717\x1b[0m ${gs.error}\n`);
+    }
   }
+  stdout.write('Press Ctrl+C to stop.\n');
 
-  // Keep process alive
-  await new Promise<void>((resolve) => {
-    let shuttingDown = false;
-
-    const shutdown = async (signal: string): Promise<void> => {
-      if (shuttingDown) return;
-      shuttingDown = true;
-      stdout.write(`\n[shutdown] ${signal} received, draining ${inFlight} in-flight request(s)...\n`);
-
-      void stopGatewayRunner();
-
-      // #150: stop runtime-owned background work (ws heartbeats, timers) so
-      // the process can actually exit instead of hanging on the event loop.
-      // Failures here are non-fatal — log and continue with server.close.
-      if (typeof runtime.close === 'function') {
-        try {
-          await runtime.close();
-        } catch (closeError: unknown) {
-          const msg = closeError instanceof Error ? closeError.message : String(closeError);
-          stdout.write(`[shutdown] runtime.close() failed: ${msg}\n`);
-        }
-      }
-
-      server.close(() => {
-        stdout.write('[shutdown] Server closed gracefully.\n');
-        resolve();
-      });
-
-      // Force exit after 10 seconds if drain stalls
-      const forceTimer = setTimeout(() => {
-        stdout.write(`[shutdown] Force exit after 10s timeout (${inFlight} request(s) still in-flight).\n`);
-        resolve();
-      }, 10_000);
-      // Don't let the timer keep the process alive if everything else finishes
-      forceTimer.unref();
-    };
-
-    process.on('SIGINT', () => { void shutdown('SIGINT'); });
-    process.on('SIGTERM', () => { void shutdown('SIGTERM'); });
+  // Graceful drain: stop gateways, close sockets with 1001, end SSE streams
+  // via runtime shutdown, wait for in-flight requests (10 s cap).
+  await closeOnSignals(host, {
+    timeoutMs: 10_000,
+    log: (message) => stdout.write(`${message}\n`),
+    beforeClose: () => { void stopGatewayRunner(); },
   });
 }
 
@@ -3859,7 +3821,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
 
     case 'serve':
       await applyConfigToEnv(argv);
-      await runServe({ port: parsed.port, runtimeOptions });
+      await runServe({ port: parsed.port, host: parsed.host, runtimeOptions });
       return;
 
     case 'gateway': {
@@ -3904,6 +3866,26 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     case 'migrate': {
       const output = await runMigrateCommand(parsed);
       stdout.write(output + '\n');
+      return;
+    }
+
+    case 'harness': {
+      await applyConfigToEnv(argv);
+      const runtime = await lazyCreateRuntime(runtimeOptions);
+      const result = await runHarnessCli(runtime, parsed);
+      stdout.write(result.output + '\n');
+      if (result.exitCode !== 0) process.exitCode = result.exitCode;
+      return;
+    }
+
+    case 'tailnet': {
+      // v0.10.0: progress lines stream before `tailscale serve` runs, since it
+      // may wait for the operator to enable HTTPS through a printed link.
+      const result = await runTailnetCommand(parsed.tailnetSubcommand, parsed.tailnetArgs ?? [], {
+        log: (line) => stdout.write(line + '\n'),
+      });
+      stdout.write(result.output + '\n');
+      if (result.exitCode !== 0) process.exitCode = result.exitCode;
       return;
     }
 
@@ -4044,66 +4026,10 @@ export const cliPackage = {
 // ---------------------------------------------------------------------------
 // v0.8.0 Hermes parity (#240) — `crowclaw skill install|publish` registration
 // ---------------------------------------------------------------------------
-// Append-only block: do not move handlers above this line. Keeps the diff
-// surface in index.ts minimal so other concurrent v0.8.0 work doesn't merge-
-// conflict on the CLI dispatch table.
-
-export { skillInstall } from './commands/skill-install.js';
-export type { SkillInstallOptions, SkillInstallResult } from './commands/skill-install.js';
-export { skillPublish } from './commands/skill-publish.js';
-export type { SkillPublishOptions, SkillPublishResult } from './commands/skill-publish.js';
-
-// ---------------------------------------------------------------------------
-// v0.9.0 Hermes parity — CLI surfaces for #297 #332 #333.
-// ---------------------------------------------------------------------------
-
-export { runOneshot } from './commands/oneshot.js';
-export type { OneshotOptions, OneshotResult } from './commands/oneshot.js';
-
-export {
-  runUpdateCheck,
-  runUpdateBackup,
-  formatUpdateCheck,
-  formatUpdateBackup,
-  compareSemver,
-} from './commands/update.js';
-export type {
-  UpdateCheckOptions,
-  UpdateCheckResult,
-  UpdateBackupOptions,
-  UpdateBackupResult,
-} from './commands/update.js';
-
-export {
-  skillsInstallFromUrl,
-  reloadSkills,
-  formatReloadSkillsResult,
-  BUNDLED_SKILL_SLUGS,
-} from './commands/skills.js';
-export type {
-  SkillsInstallOptions,
-  SkillsInstallResult,
-  ReloadSkillsResult,
-} from './commands/skills.js';
-
-export {
-  runFixPerms,
-  formatFixPermsResult,
-  checkSecretPerms,
-  SECRET_FILE_BASENAMES,
-} from './commands/doctor.js';
-export type {
-  FixPermsOptions,
-  FixPermsResult,
-  CheckSecretPermsOptions,
-  CheckSecretPermsResult,
-} from './commands/doctor.js';
-
-export { writeSecretAtomic } from './commands/secret-write.js';
-export type { WriteSecretAtomicOptions } from './commands/secret-write.js';
-
-import { skillInstall as _skillInstall } from './commands/skill-install.js';
-import { skillPublish as _skillPublish } from './commands/skill-publish.js';
+// The command-module re-exports (skillInstall, runOneshot, ...) live in
+// ./lib.ts, the package entry. This file is also the `crowclaw` bin, and
+// re-exporting them here made every CLI run, including --help, load the
+// @crowclaw/core barrel through skill-install/skills.
 
 export async function runSkillSubcommand(
   sub: string,
@@ -4118,7 +4044,8 @@ export async function runSkillSubcommand(
         process.exitCode = 1;
         return;
       }
-      const result = await _skillInstall(source);
+      const { skillInstall } = await import('./commands/skill-install.js');
+      const result = await skillInstall(source);
       if (!result.ok) {
         stdout.write(`error: ${result.error ?? 'install failed'}\n`);
         process.exitCode = 1;
@@ -4132,7 +4059,8 @@ export async function runSkillSubcommand(
         process.exitCode = 1;
         return;
       }
-      const result = await _skillPublish(slug, { dryRun: opts.dryRun });
+      const { skillPublish } = await import('./commands/skill-publish.js');
+      const result = await skillPublish(slug, { dryRun: opts.dryRun });
       if (!result.ok) {
         stdout.write(`error: ${result.error ?? 'publish failed'}\n`);
         process.exitCode = 1;

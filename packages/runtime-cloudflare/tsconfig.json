@@ -40,6 +40,9 @@
     },
     {
       "path": "../plugins"
+    },
+    {
+      "path": "../gateway"
     }
   ],
   "include": [

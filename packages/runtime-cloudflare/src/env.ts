@@ -15,11 +15,19 @@ export interface RuntimeEnv {
   /**
    * When set, every /api/* and /ws request must present either
    *   `Authorization: Bearer <CROWCLAW_DASHBOARD_TOKEN>` OR
-   *   a cookie `crowclaw_auth=<HMAC-derived>` obtained from /api/auth/verify.
+   *   the signed session cookie issued by /api/auth/verify
+   *   (`__Host-crowclaw_session`; the legacy `crowclaw_auth` cookie is still
+   *   accepted for one release and upgraded on /api/auth/check).
    * When unset, the deployment is treated as public and rejects every /api/*
    * route (fail-closed). Only /health and /webhooks/* remain accessible.
    */
   CROWCLAW_DASHBOARD_TOKEN?: string;
+  /** Session signing secret; defaults to a key derived from the dashboard token. */
+  CROWCLAW_SESSION_SECRET?: string;
+  /** Session lifetime (seconds or 30m / 12h / 7d). Default 7d. */
+  CROWCLAW_SESSION_TTL?: string;
+  /** Extra origins allowed for cookie-authenticated unsafe requests. */
+  CROWCLAW_ALLOWED_ORIGINS?: string;
   GENERIC_WEBHOOK_SECRET?: string;
   /**
    * Discord application public key used to verify Ed25519 signatures on

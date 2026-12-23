@@ -16,18 +16,15 @@
   "scripts": {
     "dev": "vite --config ui/vite.config.mjs",
     "build:ui": "vite build --config ui/vite.config.mjs",
-    "build:html": "node ../../scripts/build-dashboard.mjs",
-    "analyze": "vite build --config ui/vite.config.mjs --mode analyze"
+    "build:html": "node ../../scripts/build-dashboard.mjs"
   },
-  "dependencies": {
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.0",
     "@lit-labs/virtualizer": "^2.0.13",
     "dompurify": "^3.2.4",
     "highlight.js": "^11.9.0",
     "lit": "^3.2.0",
-    "marked": "^14.1.4"
-  },
-  "devDependencies": {
-    "@axe-core/playwright": "^4.10.0",
+    "marked": "^14.1.4",
     "vite": "^6.0.0",
     "vite-plugin-singlefile": "^2.0.0"
   },

@@ -56,14 +56,54 @@ export interface ConfigDiff {
 // Schema definitions
 // ---------------------------------------------------------------------------
 
-const SCHEMA_VERSION = '0.3.0';
+const SCHEMA_VERSION = '0.4.0';
+const AGENT_NAME_MAX = 120;
+const SYSTEM_PROMPT_MAX = 32_000;
 
 function agentSection(): ConfigSectionSchema {
   return {
     id: 'agent',
     label: 'Agent Configuration',
-    description: 'Controls for the agent loop behavior including tool iteration limits and approval gates.',
+    description: 'Agent identity, generation settings, and agent loop behavior including tool iteration limits and approval gates.',
     fields: [
+      {
+        key: 'name',
+        type: 'string',
+        label: 'Agent Name',
+        description: 'Display name; when set it is stated in the system prompt section.',
+        required: false,
+        max: AGENT_NAME_MAX,
+        section: 'agent',
+      },
+      {
+        key: 'systemPrompt',
+        type: 'string',
+        label: 'System Prompt',
+        description: 'Operator system prompt. Replaces the per-entrypoint default prompt when set.',
+        required: false,
+        max: SYSTEM_PROMPT_MAX,
+        section: 'agent',
+      },
+      {
+        key: 'temperature',
+        type: 'number',
+        label: 'Temperature',
+        description: 'Sampling temperature sent with every provider request. Unset = provider default.',
+        required: false,
+        min: 0,
+        max: 2,
+        section: 'agent',
+      },
+      {
+        key: 'maxTokens',
+        type: 'number',
+        label: 'Max Output Tokens',
+        description: 'Generation cap sent with every provider request. Unset (or 0) = provider default.',
+        required: false,
+        min: 1,
+        max: 1_000_000,
+        section: 'agent',
+      },
       {
         key: 'maxToolIterations',
         type: 'number',
@@ -234,10 +274,11 @@ function providerSection(): ConfigSectionSchema {
   return {
     id: 'provider',
     label: 'Provider Configuration',
-    description: 'LLM provider fallback chain with primary, fallback, vision, compression, and embedding slots.',
+    description: 'LLM provider fallback chain with primary, fallback, fast, vision, compression, and embedding slots.',
     fields: [
       ...slotFields('primary', 'Primary', true),
       ...slotFields('fallback', 'Fallback', false),
+      ...slotFields('fast', 'Fast', false),
       ...slotFields('vision', 'Vision', false),
       ...slotFields('compression', 'Compression', false),
       ...slotFields('embedding', 'Embedding', false),
@@ -637,6 +678,8 @@ function validateField(
     case 'string': {
       if (typeof value !== 'string') {
         errors.push({ field: field.key, message: `Expected string, got ${typeof value}`, value });
+      } else if (field.max !== undefined && value.length > field.max) {
+        errors.push({ field: field.key, message: `Text is ${value.length} characters; maximum is ${field.max}` });
       }
       break;
     }
@@ -692,6 +735,60 @@ function validateField(
       break;
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Agent config (strict whitelist)
+// ---------------------------------------------------------------------------
+
+/** Fields that may be cleared by sending `null` (they are optional in AgentConfig). */
+const CLEARABLE_AGENT_FIELDS = new Set(['name', 'systemPrompt', 'temperature', 'maxTokens']);
+const INTEGER_AGENT_FIELDS = new Set(['maxToolIterations', 'maxToolResultLength', 'maxTokens']);
+
+export interface AgentConfigPatchResult extends ValidationResult {
+  /** Normalized patch: valid fields only; `null` means "clear this optional field". */
+  patch: Record<string, unknown>;
+}
+
+/**
+ * Validate an AgentConfig patch against the agent section. Unlike
+ * validateConfigUpdate this is strict: unknown fields are errors, so a typo in
+ * a hand-edited harness file is reported instead of silently persisted.
+ * `maxTokens: 0` is accepted as "clear" for the settings form, which sends 0
+ * when the input is emptied.
+ */
+export function validateAgentConfigPatch(data: unknown): AgentConfigPatchResult {
+  const errors: ValidationResult['errors'] = [];
+  const patch: Record<string, unknown> = {};
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    return { valid: false, errors: [{ field: '_root', message: 'Agent config must be an object' }], patch };
+  }
+  const section = agentSection();
+  for (const [key, raw] of Object.entries(data as Record<string, unknown>)) {
+    const field = section.fields.find((f) => f.key === key);
+    if (!field) {
+      errors.push({ field: key, message: `Unknown agent config field "${key}"` });
+      continue;
+    }
+    let value = raw;
+    if (value === undefined) continue;
+    if (key === 'maxTokens' && value === 0) value = null;
+    if (value === null) {
+      if (CLEARABLE_AGENT_FIELDS.has(key)) {
+        patch[key] = null;
+      } else {
+        errors.push({ field: key, message: `"${key}" cannot be cleared` });
+      }
+      continue;
+    }
+    const before = errors.length;
+    validateField(field, value, errors);
+    if (errors.length === before && INTEGER_AGENT_FIELDS.has(key) && !Number.isInteger(value)) {
+      errors.push({ field: key, message: `Expected an integer, got ${String(value)}`, value });
+    }
+    if (errors.length === before) patch[key] = value;
+  }
+  return { valid: errors.length === 0, errors, patch };
 }
 
 // ---------------------------------------------------------------------------

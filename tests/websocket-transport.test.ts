@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../packages/runtime-node/src/event-bus.js';
-import { WebSocketManager } from '../packages/runtime-node/src/websocket.js';
+import {
+  WebSocketManager,
+  acceptNodeUpgrade,
+  isWebSocketOriginAllowed,
+  markNodeUpgrade,
+  isNodeUpgrade,
+  takeNodeUpgradeDecision,
+  createWebSocketResponse,
+} from '../packages/runtime-node/src/websocket.js';
 
 // ---------------------------------------------------------------------------
 // Mock WebSocket for server-side tests
@@ -13,7 +21,10 @@ class MockWebSocket {
   static CLOSED = 3;
 
   readyState = MockWebSocket.OPEN;
+  bufferedAmount = 0;
   sent: string[] = [];
+  closeCode: number | undefined;
+  closeReason: string | undefined;
   private listeners = new Map<string, ((...args: unknown[]) => void)[]>();
 
   send(data: string) {
@@ -21,7 +32,9 @@ class MockWebSocket {
     this.sent.push(data);
   }
 
-  close(_code?: number, _reason?: string) {
+  close(code?: number, reason?: string) {
+    this.closeCode = code;
+    this.closeReason = reason;
     this.readyState = MockWebSocket.CLOSED;
   }
 
@@ -36,7 +49,7 @@ class MockWebSocket {
     this.listeners.set(event, handlers.filter(h => h !== handler));
   }
 
-  simulateMessage(data: string) {
+  simulateMessage(data: unknown) {
     const handlers = this.listeners.get('message') ?? [];
     for (const h of handlers) h({ data } as unknown);
   }
@@ -51,6 +64,25 @@ class MockWebSocket {
     const handlers = this.listeners.get('error') ?? [];
     for (const h of handlers) h(new Error('connection failed'));
   }
+
+  frames(): Array<{ v: number; seq: number; ts: string; type: string; sessionId?: string; data: Record<string, unknown> }> {
+    return this.sent.map((s) => JSON.parse(s));
+  }
+
+  types(): string[] {
+    return this.frames().map((f) => f.type);
+  }
+}
+
+/** `ws`-library flavoured socket: protocol-level ping + pong events. */
+class MockNodeWebSocket extends MockWebSocket {
+  pings = 0;
+  terminated = false;
+  private pongListeners: Array<() => void> = [];
+  ping() { this.pings += 1; }
+  terminate() { this.terminated = true; this.readyState = MockWebSocket.CLOSED; }
+  on(event: string, listener: () => void) { if (event === 'pong') this.pongListeners.push(listener); return this; }
+  simulatePong() { for (const l of this.pongListeners) l(); }
 }
 
 // ---------------------------------------------------------------------------
@@ -79,13 +111,23 @@ describe('WebSocketManager', () => {
       expect(manager.connectionCount).toBe(1);
     });
 
-    it('sends connected message on add', () => {
+    it('sends a hello envelope on add', () => {
       const ws = new MockWebSocket();
+      manager.start(eventBus);
+      eventBus.emit('session:created', { sessionId: 'pre' });
       manager.addConnection(ws as unknown as WebSocket, true);
       expect(ws.sent.length).toBe(1);
-      const msg = JSON.parse(ws.sent[0]);
-      expect(msg.type).toBe('connected');
-      expect(msg.timestamp).toBeDefined();
+      const msg = ws.frames()[0]!;
+      expect(msg).toMatchObject({ v: 1, seq: 0, type: 'hello' });
+      expect(msg.ts).toBeDefined();
+      expect(msg.data).toMatchObject({
+        protocol: 1,
+        seq: 1,
+        epoch: eventBus.epoch,
+        authenticated: true,
+        heartbeatMs: 15_000,
+        bufferSize: 1000,
+      });
     });
 
     it('removes connection on close', () => {
@@ -120,80 +162,152 @@ describe('WebSocketManager', () => {
       manager.removeConnection(ws as unknown as WebSocket);
       expect(manager.connectionCount).toBe(0);
     });
+
+    it('rejects authenticated sockets beyond maxConnections with 1013', () => {
+      const small = new WebSocketManager({ maxConnections: 1 });
+      const a = new MockWebSocket();
+      const b = new MockWebSocket();
+      expect(small.addConnection(a as unknown as WebSocket, true)).toBe(true);
+      expect(small.addConnection(b as unknown as WebSocket, true)).toBe(false);
+      expect(b.closeCode).toBe(1013);
+      small.stop();
+    });
+  });
+
+  describe('unauthenticated sockets', () => {
+    it('receive only hello and are closed with 1008 after the grace period', async () => {
+      const ws = new MockWebSocket();
+      manager.start(eventBus);
+      manager.addConnection(ws as unknown as WebSocket, false);
+      expect(ws.frames()[0]).toMatchObject({ type: 'hello', data: { authenticated: false } });
+
+      eventBus.emit('chat:message', { sessionId: 's', userMessage: 'secret' });
+      ws.simulateMessage(JSON.stringify({ type: 'subscribe', since: 0 }));
+      vi.advanceTimersByTime(9_999);
+      expect(ws.types()).toEqual(['hello']);
+      expect(ws.readyState).toBe(MockWebSocket.OPEN);
+
+      vi.advanceTimersByTime(1);
+      expect(ws.closeCode).toBe(1008);
+      expect(manager.getStats().subscribers).toBe(0);
+    });
+
+    it('do not count toward the authenticated connection cap', () => {
+      const small = new WebSocketManager({ maxConnections: 1, maxUnauthenticated: 1 });
+      const anon = new MockWebSocket();
+      const anon2 = new MockWebSocket();
+      const authed = new MockWebSocket();
+      expect(small.addConnection(anon as unknown as WebSocket, false)).toBe(true);
+      expect(small.addConnection(authed as unknown as WebSocket, true)).toBe(true);
+      expect(small.addConnection(anon2 as unknown as WebSocket, false)).toBe(false);
+      expect(small.connectionCount).toBe(1);
+      small.stop();
+    });
+
+    it('cannot abort sessions', () => {
+      const abortFn = vi.fn();
+      manager.onAbort(abortFn);
+      const ws = new MockWebSocket();
+      manager.addConnection(ws as unknown as WebSocket, false);
+      ws.simulateMessage(JSON.stringify({ type: 'session:abort', sessionId: 'sess-123' }));
+      expect(abortFn).not.toHaveBeenCalled();
+    });
   });
 
   describe('broadcasting', () => {
-    it('broadcasts to all connections', async () => {
+    it('broadcasts envelopes to all connections', () => {
       const ws1 = new MockWebSocket();
       const ws2 = new MockWebSocket();
       manager.addConnection(ws1 as unknown as WebSocket, true);
       manager.addConnection(ws2 as unknown as WebSocket, true);
 
       manager.broadcast('chat:message', { text: 'hello' });
-      // Per-subscriber outbound queue flushes via queueMicrotask (#52).
-      await vi.advanceTimersByTimeAsync(0);
 
-      // ws1 has connected msg + broadcast, ws2 has connected msg + broadcast
-      const msg1 = JSON.parse(ws1.sent[1]);
-      const msg2 = JSON.parse(ws2.sent[1]);
-      expect(msg1).toEqual({ type: 'chat:message', data: { text: 'hello' } });
-      expect(msg2).toEqual({ type: 'chat:message', data: { text: 'hello' } });
+      for (const ws of [ws1, ws2]) {
+        const msg = ws.frames()[1]!;
+        expect(msg).toMatchObject({ v: 1, seq: 1, type: 'chat:message', data: { text: 'hello' } });
+      }
+      // Serialized once and shared.
+      expect(ws1.sent[1]).toBe(ws2.sent[1]);
     });
 
-    it('removes connection that throws on send', async () => {
+    it('routes broadcast through the bus when started so frames are replayable', () => {
+      const ws = new MockWebSocket();
+      manager.start(eventBus);
+      manager.addConnection(ws as unknown as WebSocket, true);
+      manager.broadcast('job:start', { sessionId: 'j1' });
+      expect(eventBus.headSeq).toBe(1);
+      expect(ws.frames()[1]).toMatchObject({ seq: 1, type: 'job:start', sessionId: 'j1' });
+    });
+
+    it('removes connection that throws on send', () => {
       const ws = new MockWebSocket();
       manager.addConnection(ws as unknown as WebSocket, true);
       ws.readyState = MockWebSocket.CLOSED;
 
       manager.broadcast('chat:message', { text: 'hello' });
-      // Send error surfaces during the async flush; let it run.
-      await vi.advanceTimersByTimeAsync(0);
       expect(manager.connectionCount).toBe(0);
     });
+  });
 
-    it('drops oldest frames when subscriber queue overflows', async () => {
+  describe('backpressure', () => {
+    it('stops writing above the high-water mark and resumes once the buffer drains', () => {
       const ws = new MockWebSocket();
-      // Block ws.send so the queue fills up before any flush completes.
-      let release: (() => void) | null = null;
-      const blockUntilReleased = new Promise<void>((resolve) => { release = resolve; });
-      const originalSend = ws.send.bind(ws);
-      ws.send = async (data: string) => {
-        await blockUntilReleased;
-        originalSend(data);
-      };
       manager.addConnection(ws as unknown as WebSocket, true);
+      ws.bufferedAmount = 2 * 1024 * 1024;
 
-      // No microtask runs between broadcasts (no awaits), so all 106 queue up
-      // synchronously. Frames 1-100 fill the queue, frames 101-106 each evict
-      // the oldest, producing 6 drops.
-      const TOTAL = 106;
-      for (let i = 0; i < TOTAL; i++) {
-        manager.broadcast('chat:message', { i });
-      }
+      manager.broadcast('chat:message', { i: 1 });
+      manager.broadcast('chat:message', { i: 2 });
+      expect(ws.sent.length).toBe(1); // hello only
 
-      const stats = manager.getStats();
-      expect(stats.subscribers).toBe(1);
-      expect(stats.totalDropped).toBe(6);
+      ws.bufferedAmount = 0;
+      vi.advanceTimersByTime(50);
+      expect(ws.frames().slice(1).map((f) => f.data.i)).toEqual([1, 2]);
+    });
 
-      release?.();
+    it('drops the oldest frames beyond the queue cap and reports the loss', () => {
+      const small = new WebSocketManager({ maxQueuedFrames: 3, highWaterMarkBytes: 100 });
+      const ws = new MockWebSocket();
+      small.start(eventBus);
+      small.addConnection(ws as unknown as WebSocket, true);
+      ws.bufferedAmount = 1000;
+
+      for (let i = 0; i < 8; i++) eventBus.emit('chat:message', { sessionId: 's', userMessage: String(i) });
+      expect(small.getStats().totalDropped).toBe(5);
+
+      ws.bufferedAmount = 0;
+      vi.advanceTimersByTime(50);
+      const frames = ws.frames().slice(1);
+      expect(frames.slice(0, 3).map((f) => f.data.userMessage)).toEqual(['5', '6', '7']);
+      expect(frames[3]).toMatchObject({ type: 'dropped', seq: 0, data: { count: 5, seq: 8 } });
+
+      // Heartbeat reports the per-client loss since the previous heartbeat.
+      vi.advanceTimersByTime(15_000);
+      const heartbeat = ws.frames().find((f) => f.type === 'heartbeat')!;
+      expect(heartbeat.data.droppedSinceLast).toBe(5);
+      small.stop();
+    });
+
+    it('never awaits send (flush is synchronous)', () => {
+      const ws = new MockWebSocket();
+      manager.addConnection(ws as unknown as WebSocket, true);
+      manager.broadcast('chat:message', { i: 1 });
+      expect(ws.sent.length).toBe(2);
     });
   });
 
   describe('EventBus relay', () => {
-    it('relays EventBus events to connected clients', async () => {
+    it('relays EventBus events as envelopes with seq and lifted sessionId', () => {
       const ws = new MockWebSocket();
       manager.start(eventBus);
       manager.addConnection(ws as unknown as WebSocket, true);
 
-      eventBus.emit('chat:message', { content: 'test' });
-      await vi.advanceTimersByTimeAsync(0);
+      eventBus.emit('chat:message', { sessionId: 's1', userMessage: 'test' });
 
-      // connected msg + relayed event
       expect(ws.sent.length).toBe(2);
-      const relayed = JSON.parse(ws.sent[1]);
-      expect(relayed.type).toBe('chat:message');
-      expect(relayed.data.content).toBe('test');
-      expect(relayed.data.timestamp).toBeDefined();
+      const relayed = ws.frames()[1]!;
+      expect(relayed).toMatchObject({ v: 1, seq: 1, type: 'chat:message', sessionId: 's1', data: { userMessage: 'test' } });
+      expect(relayed.ts).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     });
 
     it('stops relaying after stop()', () => {
@@ -202,28 +316,26 @@ describe('WebSocketManager', () => {
       manager.addConnection(ws as unknown as WebSocket, true);
       manager.stop();
 
-      eventBus.emit('chat:message', { content: 'test' });
-      // Only the connected message, no relay
+      eventBus.emit('chat:message', { sessionId: 's', userMessage: 'test' });
       expect(ws.sent.length).toBe(1);
+      expect(ws.closeCode).toBe(1001);
     });
   });
 
   describe('heartbeat', () => {
-    it('sends ping and heartbeat after 15 seconds', () => {
+    it('sends a single heartbeat envelope with real client counts every 15 seconds', () => {
       const ws = new MockWebSocket();
+      manager.setStatsProvider(() => ({ sessions: 4, sseSubscribers: 2 }));
       manager.start(eventBus);
       manager.addConnection(ws as unknown as WebSocket, true);
+      eventBus.subscribe(() => {}); // bus listeners must not inflate the count
 
-      // Mark as alive (addConnection sets alive=true)
       vi.advanceTimersByTime(15_000);
 
-      // connected msg + ping + heartbeat stats
-      expect(ws.sent.length).toBe(3);
-      const ping = JSON.parse(ws.sent[1]);
-      expect(ping.type).toBe('ping');
-      const heartbeat = JSON.parse(ws.sent[2]);
-      expect(heartbeat.type).toBe('heartbeat');
-      expect(heartbeat).toHaveProperty('subscribers');
+      expect(ws.types()).toEqual(['hello', 'heartbeat']);
+      const heartbeat = ws.frames()[1]!;
+      expect(heartbeat.seq).toBe(0);
+      expect(heartbeat.data).toMatchObject({ sessions: 4, clients: 1, subscribers: 3, droppedSinceLast: 0 });
     });
 
     it('disconnects unresponsive clients after two heartbeat cycles', () => {
@@ -231,35 +343,43 @@ describe('WebSocketManager', () => {
       manager.start(eventBus);
       manager.addConnection(ws as unknown as WebSocket, true);
 
-      // First heartbeat: sets alive=false, sends ping
       vi.advanceTimersByTime(15_000);
       expect(manager.connectionCount).toBe(1);
 
-      // Second heartbeat: alive is still false, remove
       vi.advanceTimersByTime(15_000);
       expect(manager.connectionCount).toBe(0);
     });
 
-    it('keeps alive clients that respond', () => {
+    it('keeps alive clients that send any frame', () => {
       const ws = new MockWebSocket();
       manager.start(eventBus);
       manager.addConnection(ws as unknown as WebSocket, true);
 
-      // First heartbeat
       vi.advanceTimersByTime(15_000);
-      expect(manager.connectionCount).toBe(1);
-
-      // Client sends a message (any message marks alive=true)
-      ws.simulateMessage(JSON.stringify({ type: 'ping' }));
-
-      // Second heartbeat: alive was refreshed by message
+      ws.simulateMessage(JSON.stringify({ type: 'pong' }));
       vi.advanceTimersByTime(15_000);
       expect(manager.connectionCount).toBe(1);
     });
+
+    it('uses protocol-level ping/pong when the socket supports it', () => {
+      const ws = new MockNodeWebSocket();
+      manager.start(eventBus);
+      manager.addConnection(ws as unknown as WebSocket, true);
+
+      vi.advanceTimersByTime(15_000);
+      expect(ws.pings).toBe(1);
+      ws.simulatePong();
+      vi.advanceTimersByTime(15_000);
+      expect(manager.connectionCount).toBe(1);
+
+      vi.advanceTimersByTime(15_000); // no pong this time
+      expect(manager.connectionCount).toBe(0);
+      expect(ws.terminated).toBe(true);
+    });
   });
 
-  describe('selective channel subscription', () => {
-    it('filters events by subscribed channels', async () => {
+  describe('subscribe', () => {
+    it('filters events by exact topics (legacy channels alias)', () => {
       const ws = new MockWebSocket();
       manager.addConnection(ws as unknown as WebSocket, true);
 
@@ -267,53 +387,88 @@ describe('WebSocketManager', () => {
 
       manager.broadcast('chat:message', { text: 'included' });
       manager.broadcast('job:start', { id: 'excluded' });
-      await vi.advanceTimersByTimeAsync(0);
 
-      // connected + pong (from subscribe is not a ping, no pong) + chat:message broadcast
-      const messages = ws.sent.slice(1).map(s => JSON.parse(s));
-      const types = messages.map((m: { type: string }) => m.type);
-      expect(types).toContain('chat:message');
-      expect(types).not.toContain('job:start');
+      expect(ws.types()).toEqual(['hello', 'chat:message']);
     });
 
-    it('receives all events when no subscribe message sent', async () => {
+    it('supports prefix topics and a sessionId filter', () => {
+      const ws = new MockWebSocket();
+      manager.start(eventBus);
+      manager.addConnection(ws as unknown as WebSocket, true);
+      ws.simulateMessage(JSON.stringify({ type: 'subscribe', topics: ['session:*'], sessionId: 'a' }));
+
+      eventBus.emit('session:steered', { sessionId: 'a', directive: 'x' });
+      eventBus.emit('session:steered', { sessionId: 'b', directive: 'y' });
+      eventBus.emit('chat:message', { sessionId: 'a', userMessage: 'no' });
+
+      expect(ws.frames().slice(1).map((f) => [f.type, f.sessionId])).toEqual([['session:steered', 'a']]);
+    });
+
+    it('receives all events when no subscribe message is sent', () => {
       const ws = new MockWebSocket();
       manager.addConnection(ws as unknown as WebSocket, true);
 
       manager.broadcast('chat:message', { text: 'a' });
       manager.broadcast('job:start', { id: 'b' });
-      await vi.advanceTimersByTimeAsync(0);
 
-      // connected + 2 broadcasts
       expect(ws.sent.length).toBe(3);
+    });
+
+    it('replays buffered events after `since` without duplicating live ones', () => {
+      manager.start(eventBus);
+      for (let i = 1; i <= 5; i++) eventBus.emit('chat:message', { sessionId: 's', userMessage: String(i) });
+
+      const ws = new MockWebSocket();
+      manager.addConnection(ws as unknown as WebSocket, true);
+      eventBus.emit('chat:message', { sessionId: 's', userMessage: '6' }); // live, before subscribe
+      ws.simulateMessage(JSON.stringify({ type: 'subscribe', since: 2 }));
+      eventBus.emit('chat:message', { sessionId: 's', userMessage: '7' });
+
+      const seqs = ws.frames().filter((f) => f.type === 'chat:message').map((f) => f.seq);
+      expect(seqs.sort((a, b) => a - b)).toEqual([3, 4, 5, 6, 7]);
+    });
+
+    it('sends resync when `since` fell out of the replay buffer', () => {
+      const bus = new EventBus({ bufferSize: 3 });
+      manager.start(bus);
+      for (let i = 0; i < 10; i++) bus.emit('job:start', { sessionId: `j${i}` });
+      const ws = new MockWebSocket();
+      manager.addConnection(ws as unknown as WebSocket, true);
+      ws.simulateMessage(JSON.stringify({ type: 'subscribe', since: 2 }));
+
+      const resync = ws.frames().find((f) => f.type === 'resync')!;
+      expect(resync.data).toMatchObject({ reason: 'gap', requestedSince: 2, oldestSeq: 8, headSeq: 10, epoch: bus.epoch });
+      expect(ws.frames().filter((f) => f.type === 'job:start')).toHaveLength(0);
+    });
+
+    it('sends resync with reason epoch when `since` is ahead of the bus (server restarted)', () => {
+      manager.start(eventBus);
+      eventBus.emit('job:start', { sessionId: 'j' });
+      const ws = new MockWebSocket();
+      manager.addConnection(ws as unknown as WebSocket, true);
+      ws.simulateMessage(JSON.stringify({ type: 'subscribe', since: 500 }));
+      expect(ws.frames().find((f) => f.type === 'resync')?.data.reason).toBe('epoch');
     });
   });
 
   describe('client message handling', () => {
-    it('responds to ping with pong', () => {
+    it('responds to ping with a pong envelope', () => {
       const ws = new MockWebSocket();
       manager.addConnection(ws as unknown as WebSocket, true);
 
       ws.simulateMessage(JSON.stringify({ type: 'ping' }));
 
-      const pong = JSON.parse(ws.sent[ws.sent.length - 1]);
+      const pong = ws.frames().at(-1)!;
       expect(pong.type).toBe('pong');
-      expect(pong.timestamp).toBeDefined();
+      expect(pong.ts).toBeDefined();
     });
 
-    it('handles subscribe message', async () => {
+    it('closes the socket with 1009 when a frame exceeds maxFrameBytes', () => {
       const ws = new MockWebSocket();
       manager.addConnection(ws as unknown as WebSocket, true);
-
-      ws.simulateMessage(JSON.stringify({ type: 'subscribe', channels: ['chat:stream'] }));
-
-      manager.broadcast('chat:stream', { delta: 'x' });
-      manager.broadcast('chat:error', { error: 'y' });
-      await vi.advanceTimersByTimeAsync(0);
-
-      const messages = ws.sent.slice(1).map(s => JSON.parse(s));
-      expect(messages.some((m: { type: string }) => m.type === 'chat:stream')).toBe(true);
-      expect(messages.some((m: { type: string }) => m.type === 'chat:error')).toBe(false);
+      ws.simulateMessage('x'.repeat(64 * 1024 + 1));
+      expect(ws.closeCode).toBe(1009);
+      expect(manager.connectionCount).toBe(0);
     });
 
     it('calls abort handler on session:abort when authenticated', () => {
@@ -364,7 +519,7 @@ describe('WebSocketManager', () => {
       ws.simulateMessage(JSON.stringify({ noType: true }));
       ws.simulateMessage(JSON.stringify(null));
 
-      // Only the connected message
+      // Only the hello frame
       expect(ws.sent.length).toBe(1);
     });
   });
@@ -387,12 +542,65 @@ describe('WebSocketManager', () => {
       manager.addConnection(ws as unknown as WebSocket, true);
       manager.stop();
 
-      // Advancing timers should not send any more pings
       const sentBefore = ws.sent.length;
       vi.advanceTimersByTime(30_000);
-      // ws is closed so sent won't increase, but more importantly no error
+      expect(ws.sent.length).toBe(sentBefore);
       expect(ws.readyState).toBe(MockWebSocket.CLOSED);
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Origin policy + Node upgrade handshake
+// ---------------------------------------------------------------------------
+
+describe('WebSocket origin policy', () => {
+  const req = (headers: Record<string, string>, url = 'http://127.0.0.1:3117/ws') =>
+    new Request(url, { headers: { upgrade: 'websocket', ...headers } });
+
+  it('allows non-browser clients without an Origin header', () => {
+    expect(isWebSocketOriginAllowed(req({ host: '127.0.0.1:3117' }), [])).toBe(true);
+  });
+
+  it('allows same-origin (host match, any scheme behind a TLS proxy)', () => {
+    expect(isWebSocketOriginAllowed(req({ host: 'claw.example.com', origin: 'https://claw.example.com' }), [])).toBe(true);
+  });
+
+  it('rejects cross-origin pages unless allow-listed', () => {
+    const cross = req({ host: '127.0.0.1:3117', origin: 'https://evil.example' });
+    expect(isWebSocketOriginAllowed(cross, [])).toBe(false);
+    expect(isWebSocketOriginAllowed(cross, ['https://evil.example'])).toBe(true);
+    expect(isWebSocketOriginAllowed(cross, ['*'])).toBe(true);
+    expect(isWebSocketOriginAllowed(req({ host: '127.0.0.1:3117', origin: 'null' }), [])).toBe(false);
+  });
+
+  it('reads CROWCLAW_ALLOWED_ORIGINS and the manager allowlist provider', () => {
+    vi.stubEnv('CROWCLAW_ALLOWED_ORIGINS', 'https://a.example, https://b.example');
+    const manager = new WebSocketManager();
+    manager.setOriginAllowlistProvider(() => ['https://public.example']);
+    expect(manager.allowedOrigins()).toEqual(['https://a.example', 'https://b.example', 'https://public.example']);
+    vi.unstubAllEnvs();
+  });
+
+  it('acceptNodeUpgrade returns 403 for a foreign origin and records no decision', () => {
+    const request = req({ host: '127.0.0.1:3117', origin: 'https://evil.example' });
+    markNodeUpgrade(request);
+    expect(isNodeUpgrade(request)).toBe(true);
+    expect(acceptNodeUpgrade(request, true).status).toBe(403);
+    expect(takeNodeUpgradeDecision(request)).toBeUndefined();
+  });
+
+  it('acceptNodeUpgrade returns 204 and records the privilege decision once', () => {
+    const request = req({ host: '127.0.0.1:3117', origin: 'http://127.0.0.1:3117' });
+    markNodeUpgrade(request);
+    expect(acceptNodeUpgrade(request, false).status).toBe(204);
+    expect(takeNodeUpgradeDecision(request)).toEqual({ privileged: false });
+    expect(takeNodeUpgradeDecision(request)).toBeUndefined();
+  });
+
+  it('WebSocketPair path rejects foreign origins with 403 before upgrading', () => {
+    const response = createWebSocketResponse(req({ host: '127.0.0.1:3117', origin: 'https://evil.example' }), new WebSocketManager(), true);
+    expect(response.status).toBe(403);
   });
 });
 
@@ -479,6 +687,7 @@ describe('ws client behavior', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
     globalThis.WebSocket = originalWebSocket;
     vi.unstubAllGlobals();
   });
@@ -668,7 +877,10 @@ describe('ws client behavior', () => {
     expect(mockInstances.length).toBe(1);
   });
 
-  it('caps reconnect delay at 30 seconds', async () => {
+  it('doubles the backoff ceiling (jitter pinned to its maximum)', async () => {
+    // Full jitter picks uniformly below the ceiling; pin it to the top so
+    // the doubling is observable.
+    vi.spyOn(Math, 'random').mockReturnValue(1);
     const { connectWebSocket } = await import('../packages/web/ui/src/lib/ws.js');
     const client = connectWebSocket({ onEvent: vi.fn() });
 

@@ -1,7 +1,7 @@
 import { readFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { writeSecretAtomic } from '@crowclaw/shared';
+import { writeSecretAtomic } from '@crowclaw/shared/node';
 
 const CROWCLAW_DIR = join(homedir(), '.crowclaw');
 const RUNTIME_CONFIG_PATH = join(CROWCLAW_DIR, 'runtime-config.json');

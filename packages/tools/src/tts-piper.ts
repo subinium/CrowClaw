@@ -208,7 +208,11 @@ async function spawnAndCapture(
     }
 
     // Feed stdin and close it. Piper consumes the full stream before emitting
-    // any audio, so closing here is correct.
+    // any audio, so closing here is correct. EPIPE arrives asynchronously as an
+    // 'error' event on the stream (not as a throw from write()), so without a
+    // listener a child that exits early crashes the process with an unhandled
+    // error. The close handler already reports the failure.
+    child.stdin?.on('error', () => { /* child exited before reading stdin */ });
     if (typeof stdin === 'string') {
       try {
         child.stdin?.write(stdin);

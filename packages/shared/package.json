@@ -2,12 +2,33 @@
   "name": "@crowclaw/shared",
   "version": "0.9.0",
   "type": "module",
+  "sideEffects": false,
   "main": "dist/index.js",
   "types": "src/index.ts",
   "exports": {
     ".": {
       "types": "./src/index.ts",
       "import": "./dist/index.js"
+    },
+    "./crypto": {
+      "types": "./src/crypto.ts",
+      "import": "./dist/crypto.js"
+    },
+    "./session-token": {
+      "types": "./src/session-token.ts",
+      "import": "./dist/session-token.js"
+    },
+    "./jsonrpc": {
+      "types": "./src/jsonrpc.ts",
+      "import": "./dist/jsonrpc.js"
+    },
+    "./node": {
+      "types": "./src/node.ts",
+      "import": "./dist/node.js"
+    },
+    "./kernel": {
+      "types": "./src/kernel.ts",
+      "import": "./dist/kernel.js"
     }
   },
   "files": [

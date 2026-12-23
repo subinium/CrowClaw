@@ -6,7 +6,7 @@ port `8787`.
 ## Build
 
 ```bash
-docker build -t crowclaw:0.8.2 .
+docker build -t crowclaw:0.9.0 .
 ```
 
 ## Run
@@ -22,7 +22,7 @@ docker run --rm \
   -v crowclaw-data:/data \
   -e CROWCLAW_DASHBOARD_TOKEN="$CROWCLAW_DASHBOARD_TOKEN" \
   -e OPENAI_API_KEY="$OPENAI_API_KEY" \
-  crowclaw:0.8.2
+  crowclaw:0.9.0
 ```
 
 The image sets `CROWCLAW_DATA_DIR=/data`, so runtime config, scheduler state,

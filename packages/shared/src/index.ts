@@ -39,4 +39,52 @@ export interface R2BucketLike {
   get(key: string): Promise<R2ObjectLike | null>;
 }
 
-export { writeSecretAtomic, type WriteSecretAtomicOptions } from './atomic-secret-write.js';
+// Node-only helpers (writeSecretAtomic) live at '@crowclaw/shared/node'.
+export * from './jsonrpc.js';
+export {
+  constantTimeEqual,
+  toBytes,
+  bytesToHex,
+  base64UrlEncode,
+  base64UrlDecode,
+  base64UrlDecodeToString,
+  randomBytes,
+  randomToken,
+  sha256,
+  hmacSha256,
+  hmacSha256Hex,
+  type BytesLike,
+} from './crypto.js';
+export {
+  AUTH_ROLES,
+  SESSION_COOKIE_NAME,
+  SESSION_COOKIE_NAME_SECURE,
+  LEGACY_AUTH_COOKIE_NAME,
+  DEFAULT_SESSION_TTL_SECONDS,
+  SESSION_ABSOLUTE_LIFETIME_SECONDS,
+  SessionRevocationList,
+  sessionCookieName,
+  parseSessionTtl,
+  deriveSessionKey,
+  dashboardTokenFingerprint,
+  deriveLegacyCookieValue,
+  createSessionClaims,
+  signSessionToken,
+  verifySessionToken,
+  shouldRefreshSession,
+  refreshSessionClaims,
+  parseCookies,
+  serializeCookie,
+  clearCookie,
+  parseAllowedOrigins,
+  evaluateCsrf,
+  type AuthRole,
+  type AuthProvider,
+  type SessionClaims,
+  type SessionVerifyFailure,
+  type SessionVerifyResult,
+  type CookieOptions,
+  type CsrfDecision,
+} from './session-token.js';
+
+export * from './kernel.js';

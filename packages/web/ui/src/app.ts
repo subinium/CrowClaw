@@ -1,46 +1,29 @@
-import { LitElement, html, css, nothing } from 'lit';
+import { LitElement, html, css, nothing, type TemplateResult } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
-import { checkAuth, verifyToken, api, clearAuthToken } from './lib/api.js';
+import {
+  api,
+  authErrorKey,
+  fetchAuthStatus,
+  identityInitials,
+  identityLabel,
+  logout,
+  providerLabelKey,
+  roleLabelKey,
+  takeAuthErrorFromUrl,
+  verifyToken,
+  type AuthStatus,
+} from './lib/api.js';
 import { connectWebSocket, type WsClient } from './lib/ws.js';
-import { buttonStyles } from './lib/shared-styles.js';
+import { baseStyles, utilityStyles } from './lib/shared-styles.js';
 import { getStoredLocale, setStoredLocale, useT, type Locale } from './lib/i18n.js';
 import { showToast } from './components/toast.js';
-// Pill action event names live with the component so a rename trips a
-// type/build error rather than a silent runtime drift between emitter
-// and listener (#177 agent A4).
+// Event names live with the pill so a rename is a build error, not dead UI.
 import { STATUS_PILL_ACTIONS } from './components/status-pill.js';
-// v0.8.4 (#197 / #227) — header surfaces. Side-effect imports register the
-// `<crowclaw-persona-pill>` (header persona switcher with preview modal) and
-// `<crowclaw-active-model-badge>` (provider/model badge that links to Connect)
-// custom elements before app.ts boots.
 import './components/persona-pill.js';
 import './components/active-model-badge.js';
-
-/* ------------------------------------------------------------------ */
-/*  v0.7.0 component contracts (defensive)                             */
-/*                                                                     */
-/*  Each of these modules is authored by a sibling agent for the       */
-/*  v0.7.0 release. We resolve them at runtime via dynamic import in   */
-/*  `firstUpdated()` so this file stays type-safe and runtime-safe     */
-/*  whether or not the module has landed yet:                          */
-/*                                                                     */
-/*    - <crowclaw-status-pill>     — issue #177, agent A4              */
-/*        components/status-pill.ts                                    */
-/*    - <crowclaw-demo-badge>      — issue #175, agent A2 (LANDED)     */
-/*        components/demo-badge.ts                                     */
-/*    - <crowclaw-onboarding>      — issue #174, agent A1              */
-/*        views/onboarding-view.ts                                     */
-/*    - registerCommandPalette()   — issue #178, agent A5 (LANDED,     */
-/*        depends on components/command-palette.ts which is in flight) */
-/*        lib/keyboard.ts                                              */
-/*    - shouldShowOnboarding()     — agent A1                          */
-/*        views/onboarding-view.ts                                     */
-/*                                                                     */
-/*  Local fallbacks below let `tsc --noEmit` pass and degrade the      */
-/*  runtime gracefully (console.warn instead of throw) until every     */
-/*  module is on disk. The dynamic import will swap in real            */
-/*  implementations when available.                                    */
-/* ------------------------------------------------------------------ */
+import './components/modal.js';
+import './components/button.js';
+import './components/shortcut-help.js';
 
 /** System status payload returned by GET /api/system/status. */
 interface SystemStatus {
@@ -48,50 +31,36 @@ interface SystemStatus {
   provider?: string;
   /** True iff a real (non-echo) provider is configured. Derived if absent. */
   hasProvider?: boolean;
-  /** True iff a config preset is bound (agent A1 onboarding milestone). */
+  /** True iff a config preset is bound. */
   hasPreset?: boolean;
-  /** True iff the user has completed at least one chat (A1 milestone). */
+  /** True iff the user has completed at least one chat. */
   firstChatComplete?: boolean;
   [key: string]: unknown;
 }
 
-/**
- * Handle returned by `registerCommandPalette` — mirrors the contract from
- * `lib/keyboard.ts` (agent A5, issue #178). Restated locally so this file
- * compiles even when the keyboard module fails to load.
- */
+/** Handle returned by `registerCommandPalette` in lib/keyboard.ts. */
 interface CommandPaletteHandle {
   open(): void;
   close(): void;
   dispose(): void;
 }
 
-/**
- * Type of the dynamic-import payload from `lib/keyboard.js`. We narrow at
- * call-site to avoid taking a hard dependency on the module shape until
- * #178 ships.
- */
 type RegisterCommandPaletteFn = (parent: HTMLElement) => CommandPaletteHandle;
 
 /**
- * Default predicate: show the onboarding view when no real provider is
- * configured. Agent A1 is expected to export a richer version from
- * views/onboarding-view.ts; we re-declare the contract locally so this
- * file compiles before A1 lands. Exported for test coverage.
+ * Fallback onboarding predicate (show onboarding when no real provider is
+ * configured), used if views/onboarding-view.js fails to load.
  */
 export function defaultShouldShowOnboarding(status: SystemStatus | null): boolean {
   if (!status) return false;
   if (typeof status.hasProvider === 'boolean') return !status.hasProvider;
-  // Derive from `provider` field: 'none' or missing means no provider.
   const provider = (status.provider ?? '').toLowerCase();
   return provider === '' || provider === 'none';
 }
 
 /**
- * Last-resort Cmd+K registrar used when `lib/keyboard.js` (agent A5) fails
- * to load. Dispatches `crowclaw:open-command-palette` so any later-loaded
- * palette element can still react. Mirrors the real
- * `CommandPaletteHandle` contract. Exported for test coverage.
+ * Minimal Cmd+K registrar used if lib/keyboard.js fails to load: it only
+ * dispatches `crowclaw:open-command-palette` so the shortcut stays alive.
  */
 export function fallbackRegisterCommandPalette(_parent: HTMLElement): CommandPaletteHandle {
   void _parent;
@@ -111,12 +80,52 @@ export function fallbackRegisterCommandPalette(_parent: HTMLElement): CommandPal
 }
 
 /**
- * v0.8.1 (#246 Phase A): the dedicated Agent view has been merged into
- * Settings → Agent. The top-nav and hash router only know about the four
- * primary surfaces plus onboarding. Bookmarks pointing at the legacy
- * `#agent` hash are redirected to `#settings` in the hash handlers below.
+ * Every hash route the shell knows. `design` (the living style guide) is
+ * routable but deliberately absent from the sidebar nav. Legacy `#agent`
+ * bookmarks redirect to `#settings` (the Agent surface lives there).
  */
-export type ViewName = 'chat' | 'connect' | 'automate' | 'settings' | 'onboarding';
+/** Toast-worthy when published within the last 15s (or no timestamp: legacy frames). */
+export function isFreshEvent(ts: string | undefined, now = Date.now()): boolean {
+  if (!ts) return true;
+  const at = Date.parse(ts);
+  return !Number.isFinite(at) || now - at < 15_000;
+}
+
+export const ROUTABLE_VIEWS = ['chat', 'connect', 'automate', 'harness', 'settings', 'design', 'onboarding'] as const;
+export type ViewName = (typeof ROUTABLE_VIEWS)[number];
+
+export function isViewName(value: string): value is ViewName {
+  return (ROUTABLE_VIEWS as readonly string[]).includes(value);
+}
+
+/** `#settings/agent` -> 'settings'; unknown hashes -> null. */
+export function viewFromHash(hash: string): ViewName | null {
+  const view = hash.replace(/^#/, '').split('/')[0];
+  return isViewName(view) ? view : null;
+}
+
+interface ShellView {
+  name: Exclude<ViewName, 'onboarding'>;
+  render: () => TemplateResult;
+  /** Mount only while active (heavy or rarely visited surfaces). */
+  lazy?: boolean;
+}
+
+/** Main-area surfaces. Adding a view = one entry here + one NAV_ITEMS entry. */
+const SHELL_VIEWS: readonly ShellView[] = [
+  { name: 'chat', render: () => html`<crowclaw-chat-view></crowclaw-chat-view>` },
+  {
+    name: 'connect',
+    render: () => html`
+      <div class="mh"><h2>Connect</h2><p>Providers, integrations, and service connections</p></div>
+      <div class="mb"><crowclaw-connect-view></crowclaw-connect-view></div>
+    `,
+  },
+  { name: 'automate', render: () => html`<crowclaw-automate-view></crowclaw-automate-view>` },
+  { name: 'harness', render: () => html`<crowclaw-harness-view></crowclaw-harness-view>` },
+  { name: 'settings', render: () => html`<crowclaw-settings-view></crowclaw-settings-view>` },
+  { name: 'design', render: () => html`<crowclaw-design-view></crowclaw-design-view>`, lazy: true },
+];
 
 interface PairingEntry {
   platform: string;
@@ -141,63 +150,15 @@ interface ActiveSession {
 @customElement('crowclaw-pairing-modal')
 export class CrowClawPairingModal extends LitElement {
   static styles = [
-    buttonStyles,
+    baseStyles,
+    utilityStyles,
     css`
       :host { display: block; }
-
-      .overlay {
-        display: none;
-        position: fixed;
-        inset: 0;
-        background: var(--bg-overlay);
-        z-index: 300;
-        align-items: center;
-        justify-content: center;
-      }
-
-      .overlay.on { display: flex; }
-
-      .modal {
-        background: var(--bg-secondary);
-        border: 1px solid var(--border);
-        padding: var(--sp-6);
-        width: 420px;
-        max-width: 92vw;
-        max-height: 80vh;
-        overflow-y: auto;
-        border-radius: var(--radius-lg);
-      }
-
-      .modal-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: var(--sp-4);
-      }
-
-      .modal-header h3 {
-        font-size: var(--text-lg);
-        font-weight: 600;
-        margin: 0;
-      }
-
-      .close-btn {
-        background: none;
-        border: none;
-        color: var(--text-muted);
-        font-size: 18px;
-        cursor: pointer;
-        padding: var(--sp-1);
-        line-height: 1;
-        transition: color 0.15s;
-      }
-
-      .close-btn:hover { color: var(--text-primary); }
 
       .pairing-list { display: flex; flex-direction: column; gap: var(--sp-3); }
 
       .pairing-card {
-        background: var(--surface-1);
+        background: var(--surface-2);
         border: 1px solid var(--border);
         padding: var(--sp-3) var(--sp-4);
         border-radius: var(--radius-md);
@@ -213,23 +174,25 @@ export class CrowClawPairingModal extends LitElement {
 
       .pairing-row:last-child { margin-bottom: 0; }
 
-      .pairing-label { color: var(--text-muted); font-weight: 500; font-size: var(--text-xs); }
-      .pairing-value { color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-xs); }
+      .pairing-label { color: var(--text-muted); font-weight: var(--weight-medium); font-size: var(--text-xs); }
+      .pairing-value { color: var(--text); font-family: var(--font-mono); font-size: var(--text-xs); }
 
       .pairing-actions { margin-top: var(--sp-3); display: flex; justify-content: flex-end; }
 
-      .empty-msg {
+      .empty-msg,
+      .loading-msg {
         color: var(--text-muted);
         font-size: var(--text-sm);
         text-align: center;
-        padding: var(--sp-6) 0;
+        padding: var(--sp-5) 0;
       }
 
-      .loading-msg {
-        color: var(--text-muted);
+      .loading-msg { font-size: var(--text-xs); padding: var(--sp-2) 0; }
+
+      .err-msg {
+        color: var(--error);
         font-size: var(--text-xs);
-        text-align: center;
-        padding: var(--sp-2) 0;
+        margin-bottom: var(--sp-3);
       }
     `,
   ];
@@ -308,55 +271,52 @@ export class CrowClawPairingModal extends LitElement {
   render() {
     const t = useT(getStoredLocale());
     return html`
-      <div class="overlay ${this.open ? 'on' : ''}" @click=${(e: Event) => {
-        if ((e.target as HTMLElement).classList.contains('overlay')) this.hide();
-      }}>
-        <div class="modal" role="dialog" aria-label=${t('pairing.title')}>
-          <div class="modal-header">
-            <h3>${t('pairing.title')}</h3>
-            <button class="close-btn" aria-label=${t('pairing.close')} @click=${() => this.hide()}>&#10005;</button>
-          </div>
+      <crowclaw-modal
+        ?open=${this.open}
+        title=${t('pairing.title')}
+        size="sm"
+        @close=${() => this.hide()}
+      >
+        ${this._error ? html`<div class="err-msg" role="alert">${this._error}</div>` : nothing}
 
-          ${this._error ? html`<div style="color:var(--error);font-size:var(--text-xs);margin-bottom:var(--sp-3)">${this._error}</div>` : nothing}
-
-          ${this._pairings.length === 0 && !this._loading
-            ? html`<div class="empty-msg">${t('pairing.none')}</div>`
-            : html`
-              <div class="pairing-list">
-                ${this._pairings.map(p => html`
-                  <div class="pairing-card">
-                    <div class="pairing-row">
-                      <span class="pairing-label">${t('pairing.platform')}</span>
-                      <span class="pairing-value">${p.platform}</span>
-                    </div>
-                    <div class="pairing-row">
-                      <span class="pairing-label">${t('pairing.sender')}</span>
-                      <span class="pairing-value">${p.senderId}</span>
-                    </div>
-                    <div class="pairing-row">
-                      <span class="pairing-label">${t('pairing.code')}</span>
-                      <span class="pairing-value">${p.code}</span>
-                    </div>
-                    <div class="pairing-row">
-                      <span class="pairing-label">${t('pairing.expires')}</span>
-                      <span class="pairing-value">${this._formatExpiry(p.expiresAt)}</span>
-                    </div>
-                    <div class="pairing-actions">
-                      <button class="btn btn-p"
-                              aria-label="Approve pairing for ${p.platform} ${p.senderId}"
-                              ?disabled=${this._approving === p.code}
-                              @click=${() => this._approve(p.code)}>
-                        ${this._approving === p.code ? t('common.loading') : t('pairing.approve')}
-                      </button>
-                    </div>
+        ${this._pairings.length === 0 && !this._loading
+          ? html`<div class="empty-msg">${t('pairing.none')}</div>`
+          : html`
+            <div class="pairing-list">
+              ${this._pairings.map(p => html`
+                <div class="pairing-card">
+                  <div class="pairing-row">
+                    <span class="pairing-label">${t('pairing.platform')}</span>
+                    <span class="pairing-value">${p.platform}</span>
                   </div>
-                `)}
-              </div>
-            `}
+                  <div class="pairing-row">
+                    <span class="pairing-label">${t('pairing.sender')}</span>
+                    <span class="pairing-value">${p.senderId}</span>
+                  </div>
+                  <div class="pairing-row">
+                    <span class="pairing-label">${t('pairing.code')}</span>
+                    <span class="pairing-value">${p.code}</span>
+                  </div>
+                  <div class="pairing-row">
+                    <span class="pairing-label">${t('pairing.expires')}</span>
+                    <span class="pairing-value">${this._formatExpiry(p.expiresAt)}</span>
+                  </div>
+                  <div class="pairing-actions">
+                    <crowclaw-button
+                      variant="primary"
+                      size="sm"
+                      aria-label="Approve pairing for ${p.platform} ${p.senderId}"
+                      ?loading=${this._approving === p.code}
+                      @click=${() => this._approve(p.code)}
+                    >${t('pairing.approve')}</crowclaw-button>
+                  </div>
+                </div>
+              `)}
+            </div>
+          `}
 
-          ${this._loading ? html`<div class="loading-msg">${t('pairing.loading')}</div>` : nothing}
-        </div>
-      </div>
+        ${this._loading ? html`<div class="loading-msg" role="status">${t('pairing.loading')}</div>` : nothing}
+      </crowclaw-modal>
     `;
   }
 }
@@ -368,7 +328,7 @@ export class CrowClawPairingModal extends LitElement {
 @customElement('crowclaw-app')
 export class CrowClawApp extends LitElement {
   static styles = [
-    buttonStyles,
+    baseStyles,
     css`
       :host {
         display: block;
@@ -377,19 +337,16 @@ export class CrowClawApp extends LitElement {
 
       .app {
         display: grid;
-        grid-template-columns: 232px 1fr;
+        grid-template-columns: 220px 1fr;
         height: 100vh;
       }
 
-      /* #246 Phase B: when the palette dispatches a toggle-sidebar action
-         the sidebar collapses to a fixed off-canvas position. We keep it
-         in the DOM so focus management and reactive state stay intact. */
+      /* Collapsed via the palette's toggle-sidebar action; the element stays
+         mounted so its reactive state survives. */
       .app.sidebar-collapsed { grid-template-columns: 0 1fr; }
       .app.sidebar-collapsed crowclaw-sidebar { display: none; }
 
-      /* #249 — Skip-to-content link. Visually hidden by default; pulls into
-         the top-left corner only when keyboard-focused so AT/keyboard users
-         can jump past the sidebar nav. */
+      /* Skip link: off-screen until keyboard-focused. */
       .skip-to-content {
         position: absolute;
         left: -9999px;
@@ -397,14 +354,14 @@ export class CrowClawApp extends LitElement {
         width: 1px;
         height: 1px;
         overflow: hidden;
-        z-index: 1000;
-        background: var(--bg-secondary);
+        z-index: var(--z-skip-link);
+        background: var(--surface-1);
         color: var(--accent);
         border: 1px solid var(--accent);
         border-radius: var(--radius-sm);
         padding: var(--sp-2) var(--sp-3);
         font-size: var(--text-sm);
-        font-weight: 600;
+        font-weight: var(--weight-semibold);
         text-decoration: none;
       }
       .skip-to-content:focus {
@@ -412,24 +369,22 @@ export class CrowClawApp extends LitElement {
         top: var(--sp-3);
         width: auto;
         height: auto;
-        outline: 2px solid var(--accent);
+        outline: var(--focus-ring);
       }
 
-      /* Sidebar (delegated to <crowclaw-sidebar>) — only the slotted
-         footer-extras need shell-local styles now. The component owns logo,
-         nav, and base footer rendering. */
+      /* Shell-owned extras slotted into the sidebar footer. */
       .sb-extras { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--border); }
       .sb-extras-row { display: flex; align-items: center; gap: var(--sp-2); }
       .sb-extras .ft-stat { font-size: var(--text-xs); color: var(--text-muted); font-family: var(--font-mono); }
 
       .ft-transport {
-        font-size: 9px;
-        font-weight: 600;
+        font-size: var(--text-2xs);
+        font-weight: var(--weight-semibold);
         font-family: var(--font-mono);
         color: var(--text-muted);
         background: var(--surface-1);
         border: 1px solid var(--border);
-        padding: 0 4px;
+        padding: 0 var(--sp-1);
         line-height: 16px;
         border-radius: var(--radius-sm);
       }
@@ -439,8 +394,8 @@ export class CrowClawApp extends LitElement {
         transition: color 0.15s;
       }
 
-      .ft-clickable:hover { color: var(--text-secondary); }
-      .ft-clickable:hover span { color: var(--text-secondary); }
+      .ft-clickable:hover { color: var(--text); }
+      .ft-clickable:hover span { color: var(--text); }
 
       .ft-btn {
         display: flex;
@@ -451,17 +406,19 @@ export class CrowClawApp extends LitElement {
         padding: var(--sp-1) 0;
         color: var(--text-muted);
         font-size: var(--text-xs);
-        font-weight: 500;
-        font-family: 'Inter', 'Noto Sans KR', var(--font-sans);
+        font-weight: var(--weight-medium);
+        font-family: var(--font-sans);
         cursor: pointer;
-        transition: color 0.15s;
+        transition: color var(--duration-fast) var(--ease-standard);
         width: 100%;
         text-align: left;
       }
 
       .ft-btn:hover { color: var(--accent); }
 
-      .ft-btn svg { width: 12px; height: 12px; flex-shrink: 0; opacity: 0.6; }
+      .ft-btn svg { width: 14px; height: 14px; flex-shrink: 0; opacity: 0.6; }
+      .ft-btn.subtle { opacity: 0.6; }
+      .ft-btn.subtle:hover { opacity: 1; }
       .ft-btn:hover svg { opacity: 1; }
 
       .presence-panel {
@@ -482,16 +439,16 @@ export class CrowClawApp extends LitElement {
         font-size: var(--text-xs);
         color: var(--text-muted);
         font-family: var(--font-mono);
-        padding: 2px 0;
+        padding: var(--sp-0-5) 0;
       }
 
       .session-id { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .session-status { font-size: 9px; text-transform: uppercase; letter-spacing: 0.4px; }
+      .session-status { font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: 0.4px; }
 
       /* Main */
       .mn { display: flex; flex-direction: column; overflow: hidden; }
 
-      /* App header strip — v0.7.0 (status pill, demo badge, persona, theme) */
+      /* Header strip: status pill, demo badge, persona, model, locale, theme. */
       .app-header {
         display: flex;
         align-items: center;
@@ -499,7 +456,7 @@ export class CrowClawApp extends LitElement {
         gap: var(--sp-2);
         padding: var(--sp-2) var(--sp-4);
         border-bottom: 1px solid var(--border);
-        background: var(--bg-secondary);
+        background: var(--surface-1);
         flex-shrink: 0;
         min-height: 40px;
       }
@@ -511,17 +468,21 @@ export class CrowClawApp extends LitElement {
       }
 
       .header-select {
-        height: 28px;
-        border: 1px solid var(--border);
-        background: var(--bg-input);
-        color: var(--text-primary);
+        height: var(--control-sm);
+        border: 1px solid var(--control-border);
+        background: var(--surface-1);
+        color: var(--text);
         border-radius: var(--radius-sm);
         padding: 0 var(--sp-2);
+        font-family: inherit;
         font-size: var(--text-xs);
+        cursor: pointer;
+      }
+      .header-select:focus-visible {
+        outline: var(--focus-ring);
+        outline-offset: var(--focus-ring-offset);
       }
 
-      /* v0.8.4 #245: dropped warning-red top-of-header gradient and the
-         gradient-text trick on h2. Visual reset uses solid colors. */
       .mh {
         padding: var(--sp-5) var(--sp-8) 0;
         flex-shrink: 0;
@@ -529,12 +490,12 @@ export class CrowClawApp extends LitElement {
 
       .mh h2 {
         font-size: var(--text-xl);
-        font-weight: 600;
-        letter-spacing: -0.01em;
+        font-weight: var(--weight-semibold);
+        letter-spacing: var(--tracking-tight);
         color: var(--text);
       }
 
-      .mh p { font-size: var(--text-xs); color: var(--text-muted); font-weight: 500; margin-top: 1px; }
+      .mh p { font-size: var(--text-xs); color: var(--text-muted); font-weight: var(--weight-medium); margin-top: var(--sp-0-5); }
 
       .mb { flex: 1; overflow-y: auto; padding: var(--sp-4) var(--sp-8) var(--sp-8); }
 
@@ -546,16 +507,13 @@ export class CrowClawApp extends LitElement {
         height: 100%; color: var(--text-muted); font-size: var(--text-sm);
       }
 
-      /* Auth Overlay — login dialog, follows design tokens.
-         v0.8.4 #245: dropped the legacy glass blur per the visual-reset
-         (no glass surfaces). Solid bg-overlay token now carries the
-         contrast on its own. */
+      /* Auth overlay: login dialog. */
       .auth-overlay {
         display: none;
         position: fixed;
         inset: 0;
-        background: var(--bg-overlay);
-        z-index: 200;
+        background: var(--backdrop);
+        z-index: var(--z-modal);
         padding: var(--sp-6);
         box-sizing: border-box;
       }
@@ -566,7 +524,7 @@ export class CrowClawApp extends LitElement {
       }
 
       .auth-box {
-        background: var(--bg-secondary);
+        background: var(--surface-1);
         border: 1px solid var(--border);
         padding: var(--sp-6);
         width: 100%;
@@ -593,23 +551,23 @@ export class CrowClawApp extends LitElement {
         background: linear-gradient(135deg, var(--accent) 0%, var(--accent-hover) 100%);
         display: grid;
         place-items: center;
-        color: #fff;
-        font-weight: 700;
-        font-size: 14px;
+        color: var(--on-accent);
+        font-weight: var(--weight-bold);
+        font-size: var(--text-base);
         letter-spacing: -0.02em;
       }
 
       .auth-box h2 {
         font-size: var(--text-lg);
-        font-weight: 600;
+        font-weight: var(--weight-semibold);
         letter-spacing: -0.01em;
         margin: 0;
-        color: var(--text-primary);
+        color: var(--text);
       }
 
       .auth-box p {
         font-size: var(--text-sm);
-        color: var(--text-secondary);
+        color: var(--text-muted);
         margin: 0;
         line-height: 1.5;
       }
@@ -622,18 +580,19 @@ export class CrowClawApp extends LitElement {
 
       .auth-label {
         font-size: var(--text-xs);
-        font-weight: 500;
-        color: var(--text-secondary);
+        font-weight: var(--weight-medium);
+        color: var(--text-muted);
         text-transform: uppercase;
         letter-spacing: 0.04em;
       }
 
       .auth-box input {
         width: 100%;
-        padding: 10px var(--sp-3);
+        height: var(--control-lg);
+        padding: 0 var(--sp-3);
         border: 1px solid var(--border);
-        background: var(--bg-input);
-        color: var(--text-primary);
+        background: var(--surface-1);
+        color: var(--text);
         font-size: var(--text-sm);
         font-family: var(--font-sans);
         outline: none;
@@ -648,10 +607,10 @@ export class CrowClawApp extends LitElement {
         font-family: var(--font-sans);
       }
 
-      .auth-box input:hover:not(:focus) { background: var(--bg-card-hover); }
+      .auth-box input:hover:not(:focus) { background: var(--surface-2); }
       .auth-box input:focus {
         border-color: var(--accent);
-        background: var(--bg-card-hover);
+        background: var(--surface-2);
       }
       .auth-box input:disabled { opacity: 0.5; cursor: not-allowed; }
 
@@ -662,22 +621,132 @@ export class CrowClawApp extends LitElement {
         line-height: 1.2;
       }
 
+      /* Matches <crowclaw-button variant="primary" size="lg">. */
       .auth-box .btn {
         width: 100%;
-        padding: 10px var(--sp-4);
+        height: var(--control-lg);
+        padding: 0 var(--sp-4);
+        border: 1px solid var(--accent-strong);
+        border-radius: var(--radius-sm);
+        background: var(--accent-strong);
+        color: var(--on-accent);
+        font-family: inherit;
         font-size: var(--text-sm);
-        font-weight: 600;
+        font-weight: var(--weight-semibold);
         margin-top: var(--sp-1);
+        cursor: pointer;
+        transition: background var(--duration-fast) var(--ease-standard);
+      }
+      .auth-box .btn:hover:not(:disabled) {
+        background: var(--accent-strong-hover);
+        border-color: var(--accent-strong-hover);
+      }
+      .auth-box .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+      .auth-box a.btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        text-decoration: none;
       }
 
+      .auth-divider {
+        display: flex;
+        align-items: center;
+        gap: var(--sp-3);
+        color: var(--text-muted);
+        font-size: var(--text-xs);
+      }
+      .auth-divider::before,
+      .auth-divider::after {
+        content: '';
+        flex: 1;
+        height: 1px;
+        background: var(--border);
+      }
+
+      /* Header identity chip + account menu */
+      .identity { position: relative; }
+      .identity-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--sp-2);
+        height: var(--control-sm);
+        padding: 0 var(--sp-2) 0 var(--sp-0-5);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        background: var(--surface-1);
+        color: var(--text);
+        font: inherit;
+        font-size: var(--text-xs);
+        cursor: pointer;
+      }
+      .identity-chip:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+      .identity-avatar {
+        display: grid;
+        place-items: center;
+        width: calc(var(--control-sm) - var(--sp-1));
+        height: calc(var(--control-sm) - var(--sp-1));
+        border-radius: var(--radius-xs);
+        background: var(--accent-strong);
+        color: var(--on-accent);
+        font-size: var(--text-2xs);
+        font-weight: var(--weight-bold);
+        letter-spacing: var(--tracking-caps);
+      }
+      .identity-provider { color: var(--text-muted); }
+      .identity-menu {
+        position: absolute;
+        right: 0;
+        top: calc(100% + var(--sp-1));
+        min-width: 220px;
+        max-width: 320px;
+        padding: var(--sp-3);
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        box-shadow: var(--shadow-md);
+        z-index: var(--z-popover);
+        display: flex;
+        flex-direction: column;
+        gap: var(--sp-1);
+      }
+      .identity-name {
+        font-size: var(--text-sm);
+        font-weight: var(--weight-semibold);
+        color: var(--text);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .identity-meta {
+        font-size: var(--text-xs);
+        color: var(--text-muted);
+        overflow-wrap: anywhere;
+      }
+      .identity-signout {
+        margin-top: var(--sp-2);
+        padding: var(--sp-1-5) var(--sp-2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--text);
+        font: inherit;
+        font-size: var(--text-xs);
+        cursor: pointer;
+        text-align: left;
+      }
+      .identity-signout:hover { background: var(--surface-2); }
+
       /* Mobile */
-      .mobile-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 99; }
+      .mobile-backdrop { display: none; position: fixed; inset: 0; background: var(--backdrop); z-index: calc(var(--z-drawer) - 1); }
       .mobile-backdrop.on { display: block; }
 
       .hamburger {
-        display: none; position: fixed; top: 12px; left: 12px; z-index: 101;
-        background: var(--bg-tertiary); border: 1px solid var(--border);
-        color: var(--text-primary); font-size: 20px; padding: 6px 10px; cursor: pointer;
+        display: none; position: fixed; top: var(--sp-3); left: var(--sp-3); z-index: calc(var(--z-drawer) + 1);
+        background: var(--surface-2); border: 1px solid var(--border);
+        color: var(--text); font-size: var(--text-xl); padding: var(--sp-1-5) var(--sp-2); cursor: pointer;
         border-radius: var(--radius-sm);
       }
 
@@ -685,13 +754,13 @@ export class CrowClawApp extends LitElement {
       .banner-stack {
         position: sticky;
         top: 0;
-        z-index: 50;
+        z-index: var(--z-sticky);
         display: flex;
         flex-direction: column;
       }
 
       .banner {
-        padding: 8px var(--sp-4);
+        padding: var(--sp-2) var(--sp-4);
         font-size: var(--text-xs);
         display: flex;
         align-items: center;
@@ -701,15 +770,15 @@ export class CrowClawApp extends LitElement {
       }
 
       .banner.warn {
-        background: rgba(255, 214, 10, 0.08);
-        border-bottom: 1px solid rgba(255, 214, 10, 0.3);
-        color: var(--text-primary);
+        background: var(--warn-soft);
+        border-bottom: 1px solid var(--warn-border);
+        color: var(--text);
       }
 
       .banner.info {
-        background: rgba(100, 210, 255, 0.08);
-        border-bottom: 1px solid rgba(100, 210, 255, 0.3);
-        color: var(--text-primary);
+        background: var(--info-soft);
+        border-bottom: 1px solid var(--info-border);
+        color: var(--text);
       }
 
       .banner-msg { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
@@ -719,18 +788,18 @@ export class CrowClawApp extends LitElement {
         background: transparent;
         border: 1px solid currentColor;
         color: inherit;
-        padding: 2px 10px;
+        padding: var(--sp-0-5) var(--sp-3);
         border-radius: var(--radius-sm);
         font-size: var(--text-xs);
         font-family: inherit;
         cursor: pointer;
         flex-shrink: 0;
       }
-      .banner-btn:hover { background: rgba(255, 255, 255, 0.06); }
+      .banner-btn:hover { background: var(--tint-hover); }
 
       @media (max-width: 768px) {
         .hamburger { display: block; }
-        crowclaw-sidebar { position: fixed; left: -240px; top: 0; bottom: 0; z-index: 100; transition: left 0.2s ease; }
+        crowclaw-sidebar { position: fixed; left: -240px; top: 0; bottom: 0; z-index: var(--z-drawer); transition: left 0.2s ease; }
         crowclaw-sidebar.mobile-open { left: 0; }
         .app { grid-template-columns: 1fr; }
       }
@@ -739,14 +808,17 @@ export class CrowClawApp extends LitElement {
 
   @state() private currentView: ViewName = 'chat';
   @state() private mobileOpen = false;
-  /** #248: command palette dispatches `crowclaw:cmdk-action` toggle-sidebar. */
+  /** Toggled by the palette's toggle-sidebar action. */
   @state() private sidebarCollapsed = false;
-  /** #248: keyboard-help modal shown on `crowclaw:open-shortcut-help`. */
+  /** Keyboard-help sheet, opened via `crowclaw:open-shortcut-help`. */
   @state() private shortcutHelpOpen = false;
   @state() private connectionStatus: 'connecting' | 'connected' | 'error' = 'connecting';
   @state() private authenticated = false;
   @state() private authError = '';
   @state() private authSubmitting = false;
+  /** Last /api/auth/check result: sign-in methods for the overlay, identity for the header chip. */
+  @state() private authStatus: AuthStatus | null = null;
+  @state() private identityMenuOpen = false;
   @state() private sessionCount = 0;
   @state() private jobCount = 0;
   @state() private toolCount = 0;
@@ -769,8 +841,8 @@ export class CrowClawApp extends LitElement {
   @state() private demoMode = false;
   /**
    * True once the WS transport has given up and the SSE fallback is
-   * carrying heartbeats only. Surfaces the persistent banner with a
-   * reconnect button (issue #141). Cleared on a successful WS open.
+   * carrying events. Surfaces the persistent banner with a reconnect
+   * button (issue #141). Cleared on a successful WS open.
    */
   @state() private transportFallback = false;
   /**
@@ -794,45 +866,39 @@ export class CrowClawApp extends LitElement {
   };
 
   private _authRequiredHandler = () => {
-    this.authenticated = false;
+    // A 401 means the session is gone server-side; drop the realtime channel
+    // that was authorized with it and re-read which sign-in methods exist.
+    this._resetSessionState();
+    void this._refreshAuthStatus();
     showToast(useT(this.localeMode)('app.sessionExpired'), 'error');
   };
 
   private _hashChangeHandler = () => {
     const raw = location.hash.slice(1);
-    // #246: legacy `#agent` bookmarks redirect to `#settings` (Agent tab lives
-    // there now). Mutating the hash re-enters this handler with the canonical
-    // value, so we early-return to avoid double-applying state.
+    // Legacy `#agent` bookmarks: rewriting the hash re-enters this handler
+    // with the canonical value, so return early.
     if (raw === 'agent' || raw.startsWith('agent/')) {
       location.hash = 'settings';
       return;
     }
-    // `#settings/agent` is the canonical deep-link form for the absorbed
-    // Agent surface — strip the sub-route here; the settings view picks up
-    // the sub-tab via its own hash listener.
-    const view = raw.split('/')[0] as ViewName;
-    if (['chat', 'connect', 'automate', 'settings', 'onboarding'].includes(view)) {
-      this.currentView = view;
-    }
+    // Sub-routes (`#settings/agent`) are handled by the view itself.
+    const view = viewFromHash(raw);
+    if (view) this.currentView = view;
   };
 
   private _globalKeyHandler = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
-      // Close auth overlay or mobile sidebar / floating panels.
       if (this.mobileOpen) this.mobileOpen = false;
       if (this.presenceOpen) this.presenceOpen = false;
-      // #248: dismiss shortcut-help on Esc — A1's component dispatches its
-      // own close event but we backstop it here so a stuck modal cannot
-      // capture focus indefinitely.
+      // Backstop for the help sheet's own close event.
       if (this.shortcutHelpOpen) this.shortcutHelpOpen = false;
+      if (this.identityMenuOpen) this.identityMenuOpen = false;
     }
   };
 
   /**
-   * Issue #177 (agent A4): the status pill emits these custom events when
-   * the user clicks its quick actions. Each one maps to a runtime API call
-   * plus a toast. We swallow API errors into the toast so a failed action
-   * never crashes the app shell.
+   * Status-pill quick actions. Each maps to a runtime call plus a toast;
+   * API errors surface in the toast instead of breaking the shell.
    */
   private _reconnectWsHandler = () => {
     this._reconnectTransport();
@@ -867,17 +933,19 @@ export class CrowClawApp extends LitElement {
   };
 
   /**
-   * #248: command palette dispatches `crowclaw:cmdk-action` with a string
-   * `detail.action`. The orchestrator translates each action into the right
-   * effect — direct state mutation (sidebar collapse), a re-broadcast
-   * window event for chat-view (new-chat / abort-session) or a navigate
-   * call (open-settings). Unknown actions are ignored so a future palette
-   * update with new actions does not crash the shell.
+   * Palette and keyboard shortcuts both dispatch `crowclaw:cmdk-action`
+   * with `detail.action`. `goto-<view>` navigates to any routable view
+   * (including the hidden #design guide); unknown actions are ignored.
    */
   private _cmdkActionHandler = (e: Event) => {
     const detail = (e as CustomEvent).detail;
     const action: string | undefined = detail?.action;
     if (!action) return;
+    if (action.startsWith('goto-')) {
+      const view = action.slice('goto-'.length);
+      if (isViewName(view) && view !== 'onboarding') this._navigateTo(view);
+      return;
+    }
     switch (action) {
       case 'new-chat':
         window.dispatchEvent(new CustomEvent('crowclaw:new-chat'));
@@ -897,18 +965,25 @@ export class CrowClawApp extends LitElement {
       case 'open-keyboard-help':
         window.dispatchEvent(new CustomEvent('crowclaw:open-shortcut-help'));
         break;
+      case 'reconnect-ws':
+        this._reconnectWsHandler();
+        break;
+      case 'toggle-theme':
+        this._setTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+        break;
       default:
-        // Unknown action — ignore. Palette may emit other shapes for
-        // session/memory/skill picks; those have no shell-level effect.
+        // Session/memory/skill picks carry no shell-level effect.
         break;
     }
   };
 
-  /**
-   * #248: window-level open/close events for the keyboard-help modal so any
-   * surface (palette, footer button, future hotkey) can request the help
-   * sheet without coupling to the modal's element identity.
-   */
+  /** The #design guide's theme toggle routes through the persisted setting. */
+  private _setThemeHandler = (e: Event) => {
+    const mode = (e as CustomEvent<{ mode?: string }>).detail?.mode;
+    if (mode === 'light' || mode === 'dark' || mode === 'system') this._setTheme(mode);
+  };
+
+  /** Window-level open/close events for the keyboard-help sheet. */
   private _shortcutHelpOpenHandler = () => {
     this.shortcutHelpOpen = true;
   };
@@ -918,20 +993,15 @@ export class CrowClawApp extends LitElement {
   };
 
   /**
-   * #227 — wizard's "Edit anytime in Connect → Providers" link emits
-   * `crowclaw:onboarding-skip`. We tear down the onboarding overlay
-   * immediately so the user lands on the destination route the link's
-   * `<a href>` already mutated. Same handler is used by the existing
-   * step-1 "I know what I'm doing — skip" button.
+   * The wizard's skip button and its "Edit anytime in Connect" link emit
+   * `crowclaw:onboarding-skip`. Tear down onboarding at once so the user
+   * lands on the route the link already set (chat if none).
    */
   private _onboardingSkipHandler = () => {
     this.showOnboarding = false;
     if (this.currentView === 'onboarding') {
-      // The link handler may have already updated `location.hash`; if it
-      // did not, fall back to the chat view as the safe default.
-      const raw = location.hash.slice(1);
-      const view = raw.split('/')[0] as ViewName;
-      if (['chat', 'connect', 'automate', 'settings'].includes(view)) {
+      const view = viewFromHash(location.hash);
+      if (view && view !== 'onboarding') {
         this.currentView = view;
       } else {
         this.currentView = 'chat';
@@ -941,10 +1011,9 @@ export class CrowClawApp extends LitElement {
   };
 
   /**
-   * #174: when the onboarding wizard reports completion we re-fetch system
-   * status (so the demo badge / hasProvider flags reflect the new key) and
-   * route to the chat view. We never re-enter onboarding from the same
-   * mount unless `/api/system/status` says we should.
+   * Wizard completion: re-fetch status (demo badge / hasProvider reflect
+   * the new key) and route to chat. Onboarding only comes back if
+   * /api/system/status says so.
    */
   private _onboardingCompleteHandler = async () => {
     try {
@@ -953,13 +1022,10 @@ export class CrowClawApp extends LitElement {
       this.showOnboarding = defaultShouldShowOnboarding(status);
       this.demoMode = (status.provider ?? '').toLowerCase() === 'echo';
     } catch {
-      // If status refetch fails, optimistically clear onboarding so the
-      // user isn't stuck on the wizard. Next page load will reconcile.
+      // Don't strand the user on the wizard; the next load reconciles.
       this.showOnboarding = false;
     }
-    // #227 — the wizard saves a provider during step 1; broadcast the
-    // mutation so the chat-header active-model badge picks it up without
-    // waiting for its next mount cycle.
+    // The wizard saved a provider; let the header model badge refresh now.
     document.dispatchEvent(new CustomEvent('crowclaw:provider-config-changed'));
     if (!this.showOnboarding) {
       this.currentView = 'chat';
@@ -971,41 +1037,59 @@ export class CrowClawApp extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this._restorePreferences();
-    // Restore view from hash. Legacy `#agent` bookmarks rewrite to `#settings`
-    // (the Agent surface was merged into Settings → Agent in v0.8.1 / #246).
     const raw = location.hash.slice(1);
     if (raw === 'agent' || raw.startsWith('agent/')) {
       location.hash = 'settings';
       this.currentView = 'settings';
     } else {
-      const view = raw.split('/')[0] as ViewName;
-      if (['chat', 'connect', 'automate', 'settings', 'onboarding'].includes(view)) {
-        this.currentView = view;
-      }
+      const view = viewFromHash(raw);
+      if (view) this.currentView = view;
     }
     document.addEventListener('crowclaw:auth-required', this._authRequiredHandler);
     window.addEventListener('hashchange', this._hashChangeHandler);
     window.addEventListener('keydown', this._globalKeyHandler);
-    // v0.7.0 status-pill custom events (issue #177, agent A4). Names come
-    // from STATUS_PILL_ACTIONS so a rename in either file is caught at
-    // build time, not as silent dead UI in production.
     document.addEventListener(STATUS_PILL_ACTIONS.reconnectWs, this._reconnectWsHandler);
     document.addEventListener(STATUS_PILL_ACTIONS.testProvider, this._testProviderHandler);
     document.addEventListener(STATUS_PILL_ACTIONS.resumeScheduler, this._resumeSchedulerHandler);
-    // #174 onboarding-view emits this when the user completes the wizard.
     document.addEventListener('crowclaw:onboarding-complete', this._onboardingCompleteHandler);
-    // #227 onboarding-view's footer link / skip button emits this when the
-    // user wants to leave the wizard (e.g. to edit providers in Connect).
     document.addEventListener('crowclaw:onboarding-skip', this._onboardingSkipHandler);
-    // #248 (v0.8.1): command palette → orchestrator action bus. Listening on
-    // window because the palette is mounted under document.body, outside
-    // this shell's shadow DOM.
+    // The palette lives under document.body, outside this shadow root.
     window.addEventListener('crowclaw:cmdk-action', this._cmdkActionHandler);
+    window.addEventListener('crowclaw:set-theme', this._setThemeHandler);
     window.addEventListener('crowclaw:open-shortcut-help', this._shortcutHelpOpenHandler);
     window.addEventListener('crowclaw:close-shortcut-help', this._shortcutHelpCloseHandler);
     this._systemThemeQuery = window.matchMedia?.('(prefers-color-scheme: dark)') ?? null;
     this._systemThemeQuery?.addEventListener('change', this._systemThemeHandler);
+    this._consumeAuthError();
     this._checkAuth();
+  }
+
+  /** Shows `?auth_error=` from the SSO callback once, then strips it from the URL. */
+  private _consumeAuthError() {
+    const { code, cleanUrl } = takeAuthErrorFromUrl(location.href);
+    if (!code) return;
+    this.authError = useT(this.localeMode)(authErrorKey(code));
+    if (cleanUrl !== null) history.replaceState(history.state, '', cleanUrl);
+  }
+
+  private async _refreshAuthStatus(): Promise<AuthStatus> {
+    const status = await fetchAuthStatus();
+    this.authStatus = status;
+    return status;
+  }
+
+  /** Tears down everything that was authorized by the previous session. */
+  private _resetSessionState() {
+    this._wsClient?.close();
+    this._wsClient = null;
+    this.authenticated = false;
+    this.identityMenuOpen = false;
+    this.presenceOpen = false;
+    this.activeSessions = [];
+    this.sessionCount = 0;
+    this.subscriberCount = 0;
+    this.transportFallback = false;
+    this.connectionStatus = 'connecting';
   }
 
   private _restorePreferences() {
@@ -1036,22 +1120,15 @@ export class CrowClawApp extends LitElement {
   }
 
   /**
-   * Cmd+K registration runs exactly once after the element is in the DOM.
-   * `_commandPaletteRegistered` is flipped synchronously so any concurrent
-   * `firstUpdated` (Lit can re-run on attribute mutations during boot) is
-   * a no-op. We resolve the real `registerCommandPalette` via dynamic
-   * import; if `lib/keyboard.js` is missing or its dependency
-   * `command-palette.ts` is still in flight, we fall back to a minimal
-   * dispatch-only handler so the shortcut still feels alive.
+   * Register Cmd+K exactly once. The flag flips synchronously so a repeat
+   * `firstUpdated` is a no-op. keyboard.js (and the palette it mounts) is
+   * loaded on demand so the shell's first render, and importing app.ts in
+   * tests, doesn't pull it in; a load failure degrades to the fallback.
    */
   firstUpdated() {
     if (this._commandPaletteRegistered) return;
     this._commandPaletteRegistered = true;
 
-    // Dynamic import keeps this file independent of agent A5's landing
-    // schedule. The keyboard module side-effect-imports
-    // `components/command-palette.js`, which currently doesn't exist —
-    // failing here is expected and falls through to the fallback.
     import('./lib/keyboard.js')
       .then((mod) => {
         const register = (mod as { registerCommandPalette?: RegisterCommandPaletteFn })
@@ -1059,9 +1136,7 @@ export class CrowClawApp extends LitElement {
         if (typeof register !== 'function') {
           throw new Error('lib/keyboard.js is missing registerCommandPalette export');
         }
-        // `parent` is the element the palette is appended to. Using
-        // `document.body` so the palette overlays on top of the app
-        // shell's shadow DOM without needing slot plumbing.
+        // Mount on body so the palette overlays the shell's shadow DOM.
         this._commandPaletteHandle = register(document.body);
       })
       .catch((err: unknown) => {
@@ -1091,6 +1166,7 @@ export class CrowClawApp extends LitElement {
     document.removeEventListener('crowclaw:onboarding-complete', this._onboardingCompleteHandler);
     document.removeEventListener('crowclaw:onboarding-skip', this._onboardingSkipHandler);
     window.removeEventListener('crowclaw:cmdk-action', this._cmdkActionHandler);
+    window.removeEventListener('crowclaw:set-theme', this._setThemeHandler);
     window.removeEventListener('crowclaw:open-shortcut-help', this._shortcutHelpOpenHandler);
     window.removeEventListener('crowclaw:close-shortcut-help', this._shortcutHelpCloseHandler);
     this._systemThemeQuery?.removeEventListener('change', this._systemThemeHandler);
@@ -1109,8 +1185,8 @@ export class CrowClawApp extends LitElement {
       // the WS/SSE 401s, the client burns through its 3-failure budget, and
       // never reconnects after login. Connect inside _initApp() instead, after
       // we know auth is established.
-      const authed = await checkAuth();
-      if (authed) {
+      const status = await this._refreshAuthStatus();
+      if (status.authenticated) {
         this.authenticated = true;
         this._initApp();
       }
@@ -1139,10 +1215,11 @@ export class CrowClawApp extends LitElement {
           const data = event.data;
           if (typeof data.sessions === 'number') this.sessionCount = data.sessions;
           if (typeof data.subscribers === 'number') this.subscriberCount = data.subscribers;
-          // Issue #145 (web side): runtime emits droppedSinceLast on the
-          // heartbeat when its WS broadcast queue overflows. Surface the
-          // count via a transient banner — auto-dismissing keeps the UI
-          // calm during a single hiccup but still calls out persistent loss.
+          // Issue #145 (web side): the heartbeat reports frames this client
+          // lost to backpressure since the previous heartbeat (the client
+          // also refetches via `crowclaw:resync`). Surface the count via a
+          // transient banner — auto-dismissing keeps the UI calm during a
+          // single hiccup but still calls out persistent loss.
           const dropped = typeof data.droppedSinceLast === 'number' ? data.droppedSinceLast : 0;
           if (dropped > 0) {
             this.droppedFrames = dropped;
@@ -1168,9 +1245,13 @@ export class CrowClawApp extends LitElement {
           document.dispatchEvent(new CustomEvent('crowclaw:session-event', {
             detail: { type: event.type, data: event.data },
           }));
-          const verb = event.type.split(':')[1];
-          const sid = typeof event.data.sessionId === 'string' ? event.data.sessionId.slice(0, 8) : '';
-          showToast(`Session ${sid ? sid + ' ' : ''}${verb}`, 'info');
+          // Events replayed after a reconnect still update the views, but
+          // only fresh ones toast: a burst of stale notices is noise.
+          if (isFreshEvent(event.ts)) {
+            const verb = event.type.split(':')[1];
+            const sid = typeof event.data.sessionId === 'string' ? event.data.sessionId.slice(0, 8) : '';
+            showToast(`Session ${sid ? sid + ' ' : ''}${verb}`, 'info');
+          }
         }
 
         // #177 (agent A4): bridge any session:*/gateway:*/job:* event into
@@ -1207,8 +1288,12 @@ export class CrowClawApp extends LitElement {
         this.connectionStatus = 'connected';
         // Determine transport: if WsClient.isConnected(), it is WS; otherwise SSE fallback
         this.transportType = this._wsClient?.isConnected() ? 'WS' : 'SSE';
-        // A successful WS open clears the fallback banner.
+        // A successful WS open (manual reconnect or the background probe
+        // that runs while on SSE) clears the fallback banner.
         if (this._wsClient?.isConnected()) {
+          if (this.transportFallback) {
+            document.dispatchEvent(new CustomEvent('crowclaw:transport-fallback', { detail: { active: false } }));
+          }
           this.transportFallback = false;
         }
       },
@@ -1221,7 +1306,7 @@ export class CrowClawApp extends LitElement {
       onFallback: () => {
         this.transportType = 'SSE';
         this.transportFallback = true;
-        // Tell chat-view to switch to non-streaming mode for new sends.
+        // Informational: SSE carries the same events; chat keeps streaming.
         document.dispatchEvent(new CustomEvent('crowclaw:transport-fallback', { detail: { active: true } }));
       },
       onReconnect: () => {
@@ -1251,16 +1336,14 @@ export class CrowClawApp extends LitElement {
       this.releaseOutdated = Boolean(release.isOutdated);
     } catch { /* non-critical */ }
 
-    // v0.7.0: pull system status to decide onboarding + demo-mode flags. The
-    // /api/system/status endpoint returns `provider: 'echo'|name|'none'` —
-    // 'none' (or absent provider) routes the user to the onboarding view,
-    // 'echo' lights the demo badge in the header.
+    // `provider: 'none'` (or absent) routes to onboarding; 'echo' lights
+    // the demo badge.
     try {
       const status = await api<SystemStatus>('/api/system/status');
       this.systemStatus = status;
 
-      // Prefer agent A1's `shouldShowOnboarding` from views/onboarding-view.js
-      // when available; otherwise use the local default (provider==='none').
+      // Prefer the onboarding view's richer predicate; fall back to the
+      // local default if that module fails to load.
       let predicate: (s: SystemStatus | null) => boolean = defaultShouldShowOnboarding;
       try {
         const mod = await import('./views/onboarding-view.js');
@@ -1268,14 +1351,13 @@ export class CrowClawApp extends LitElement {
           .shouldShowOnboarding;
         if (typeof fn === 'function') predicate = fn;
       } catch {
-        // Module not ready — keep local default.
+        // Keep the local default.
       }
 
       this.showOnboarding = predicate(status);
       const provider = (status.provider ?? '').toLowerCase();
       this.demoMode = provider === 'echo';
-      // If we have no provider, force the onboarding view as the landing
-      // route so the user lands on it regardless of any persisted hash.
+      // No provider: land on onboarding regardless of the persisted hash.
       if (this.showOnboarding) {
         this.currentView = 'onboarding';
       }
@@ -1286,10 +1368,11 @@ export class CrowClawApp extends LitElement {
   }
 
   private async _authSubmit() {
+    const t = useT(this.localeMode);
     const input = this.shadowRoot?.querySelector<HTMLInputElement>('#authIn');
     const token = input?.value.trim();
     if (!token) {
-      this.authError = 'Please enter a token';
+      this.authError = t('auth.enterToken');
       return;
     }
     this.authError = '';
@@ -1297,14 +1380,99 @@ export class CrowClawApp extends LitElement {
     try {
       const ok = await verifyToken(token);
       if (ok) {
+        if (input) input.value = '';
         this.authenticated = true;
         this._initApp();
+        void this._refreshAuthStatus();
       } else {
-        this.authError = 'Invalid token';
+        this.authError = t('auth.invalidToken');
       }
     } finally {
       this.authSubmitting = false;
     }
+  }
+
+  private _renderAuthOverlay(t: ReturnType<typeof useT>) {
+    const methods = this.authStatus?.methods;
+    const sso = this.authStatus?.sso;
+    // Before the first status arrives (or from an older runtime) assume token auth.
+    const showToken = !methods || methods.token || (!sso && !methods.tailscale && !methods.cfAccess);
+    return html`
+      <div class="auth-overlay ${this.authenticated ? '' : 'on'}">
+        <div class="auth-box" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+          <div class="auth-brand">
+            <div class="auth-brand-mark">C</div>
+            <h2 id="authTitle">CrowClaw</h2>
+          </div>
+          <p>${showToken ? t('auth.tokenPrompt') : t('auth.prompt')}</p>
+          ${sso
+            ? html`<a class="btn btn-p" href=${sso.startUrl}>${t('auth.signInWith', { provider: sso.providerName })}</a>`
+            : nothing}
+          ${sso && showToken ? html`<div class="auth-divider">${t('auth.or')}</div>` : nothing}
+          ${showToken
+            ? html`
+              <div class="auth-field">
+                <label class="auth-label" for="authIn">${t('auth.tokenLabel')}</label>
+                <input id="authIn" type="password" placeholder="••••••••"
+                       autocomplete="current-password"
+                       aria-label=${t('auth.tokenAria')}
+                       ?disabled=${this.authSubmitting}
+                       @input=${this._authInput}
+                       @keydown=${this._authKeydown}>
+              </div>
+              <button class="btn ${sso ? '' : 'btn-p'}" aria-label=${t('auth.signInAria')}
+                      ?disabled=${this.authSubmitting}
+                      @click=${this._authSubmit}>
+                ${this.authSubmitting ? t('auth.signingIn') : t('auth.signIn')}
+              </button>`
+            : nothing}
+          ${!showToken && !sso ? html`<p>${t('auth.noMethods')}</p>` : nothing}
+          <div class="auth-err" role="alert">${this.authError}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  private _renderIdentityChip(t: ReturnType<typeof useT>) {
+    const identity = this.authStatus?.identity;
+    if (!identity) return nothing;
+    const name = identityLabel(identity);
+    const role = identity.roles.includes('owner') ? 'owner' : identity.roles.includes('operator') ? 'operator' : 'viewer';
+    const expiresAt = this.authStatus?.expiresAt;
+    // Proxy identities (Tailscale, Cloudflare Access) and the local operator are
+    // re-established on every request, so only cookie sessions can sign out.
+    const canSignOut = identity.provider === 'token' || identity.provider === 'oidc';
+    return html`
+      <div class="identity"
+           @focusout=${(e: FocusEvent) => {
+             const next = e.relatedTarget as Node | null;
+             if (!next || !(e.currentTarget as HTMLElement).contains(next)) this.identityMenuOpen = false;
+           }}>
+        <button class="identity-chip"
+                aria-haspopup="menu"
+                aria-expanded=${this.identityMenuOpen ? 'true' : 'false'}
+                aria-label=${t('auth.menuAria', { name })}
+                title=${t('auth.signedInAs', { name })}
+                @click=${() => { this.identityMenuOpen = !this.identityMenuOpen; }}>
+          <span class="identity-avatar" aria-hidden="true">${identityInitials(identity)}</span>
+          <span class="identity-provider">${t(providerLabelKey(identity.provider))}</span>
+        </button>
+        ${this.identityMenuOpen
+          ? html`
+            <div class="identity-menu" role="menu">
+              <div class="identity-name">${name}</div>
+              ${identity.email && identity.email !== name ? html`<div class="identity-meta">${identity.email}</div>` : nothing}
+              <div class="identity-meta">${t(providerLabelKey(identity.provider))} / ${t(roleLabelKey(role))}</div>
+              ${expiresAt
+                ? html`<div class="identity-meta">${t('auth.expires', { time: new Date(expiresAt).toLocaleString(this.localeMode) })}</div>`
+                : nothing}
+              ${canSignOut
+                ? html`<button class="identity-signout" role="menuitem" @click=${this._logout}>${t('app.signOut')}</button>`
+                : nothing}
+            </div>`
+          : nothing}
+      </div>
+    `;
   }
 
   private _authKeydown(e: KeyboardEvent) {
@@ -1343,29 +1511,7 @@ export class CrowClawApp extends LitElement {
     const t = useT(this.localeMode);
     return html`
       <!-- Auth Overlay -->
-      <div class="auth-overlay ${this.authenticated ? '' : 'on'}">
-        <div class="auth-box">
-          <div class="auth-brand">
-            <div class="auth-brand-mark">C</div>
-            <h2>CrowClaw</h2>
-          </div>
-          <p>Enter your dashboard token to access the runtime control plane.</p>
-          <div class="auth-field">
-            <label class="auth-label" for="authIn">Dashboard token</label>
-            <input id="authIn" type="password" placeholder="••••••••"
-                   aria-label="Dashboard authentication token"
-                   ?disabled=${this.authSubmitting}
-                   @input=${this._authInput}
-                   @keydown=${this._authKeydown}>
-            <div class="auth-err">${this.authError}</div>
-          </div>
-          <button class="btn btn-p" aria-label="Sign in"
-                  ?disabled=${this.authSubmitting}
-                  @click=${this._authSubmit}>
-            ${this.authSubmitting ? 'Signing in…' : 'Sign In'}
-          </button>
-        </div>
-      </div>
+      ${this._renderAuthOverlay(t)}
 
       <!-- Pairing Modal -->
       <crowclaw-pairing-modal></crowclaw-pairing-modal>
@@ -1375,22 +1521,14 @@ export class CrowClawApp extends LitElement {
            @click=${() => { this.mobileOpen = false; }}></div>
       <button class="hamburger" aria-label="Toggle sidebar" @click=${() => { this.mobileOpen = !this.mobileOpen; }}>&#9776;</button>
 
-      <!-- #249 — Skip-to-content link, visually hidden until focused. -->
       <a class="skip-to-content" href="#main-content">Skip to content</a>
 
       <!-- App Shell -->
       <div class="app ${this.sidebarCollapsed ? 'sidebar-collapsed' : ''}">
-        <!-- #246 Phase B — sidebar mounted as the shared
-             crowclaw-sidebar component. The previous duplicated inline
-             aside-sb markup and CSS was deleted; the sidebar now owns
-             its own logo, nav, and footer rendering. The shell still
-             owns the connection footer (transport badge + presence list
-             + pair/logout) which the component does not render today,
-             so we keep that block as a distinct aside-sb-footer next to
-             the sidebar. -->
         <crowclaw-sidebar
           class="${this.mobileOpen ? 'mobile-open' : ''}"
           .currentView=${this.currentView === 'onboarding' ? 'chat' : this.currentView}
+          .locale=${this.localeMode}
           .connectionStatus=${this.connectionStatus}
           .sessionCount=${this.sessionCount}
           .jobCount=${this.jobCount}
@@ -1398,10 +1536,8 @@ export class CrowClawApp extends LitElement {
           .modelName=${this.modelName}
           @view-change=${(e: CustomEvent<ViewName>) => this._navigateTo(e.detail)}
         >
-          <!-- Slotted into <crowclaw-sidebar slot="footer-extras">: transport
-               badge, presence panel, instance info, pair/logout. These rely
-               on app-shell state + APIs (sessions/active, pairings, auth)
-               that don't belong inside the reusable sidebar component. -->
+          <!-- Footer extras need shell state and APIs (presence, pairing,
+               auth), so they are slotted in rather than owned by the sidebar. -->
           <div slot="footer-extras" class="sb-extras">
             <div class="sb-extras-row">
               <span class="ft-transport">${this.transportType}</span>
@@ -1446,7 +1582,7 @@ export class CrowClawApp extends LitElement {
                   </svg>
                   ${t('app.pairDevice')}
                 </button>
-                <button class="ft-btn" aria-label=${t('app.signOutAria')} @click=${this._logout} style="opacity:0.6">
+                <button class="ft-btn subtle" aria-label=${t('app.signOutAria')} @click=${this._logout}>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
                     <polyline points="16 17 21 12 16 7"/>
@@ -1461,35 +1597,14 @@ export class CrowClawApp extends LitElement {
         <main class="mn" id="main-content" tabindex="-1">
           ${this.authenticated
             ? html`
-                <!-- v0.7.0+ header strip: status pill, demo badge, persona, model, theme -->
+
                 <header class="app-header" role="banner">
                   <div class="app-header-right">
-                    <!-- Issue #177 (agent A4) — pill self-polls /api/diagnostics
-                         and emits STATUS_PILL_ACTIONS.* CustomEvents which
-                         this shell listens for. No props needed; the pill
-                         owns its data fetching to keep the orchestrator
-                         from coupling to the diagnostics shape. -->
                     <crowclaw-status-pill></crowclaw-status-pill>
-
-                    <!-- Issue #175 (agent A2) — demo-mode badge. Component
-                         renders nothing when .active is false, so we set
-                         the property and let it self-hide. -->
                     <crowclaw-demo-badge .active=${this.demoMode}></crowclaw-demo-badge>
-
-                    <!-- v0.8.4 (#197) - persona switcher pill. Self-fetches
-                         the persona registry; opens a dropdown + preview
-                         modal before activation. Dispatches a custom
-                         persona-switched event the orchestrator relays
-                         to settings / onboarding surfaces so they refresh
-                         their active marker without polling. -->
                     <crowclaw-persona-pill
                       @persona-switched=${(e: CustomEvent<{ name: string }>) => this._onPersonaSwitched(e)}
                     ></crowclaw-persona-pill>
-
-                    <!-- v0.8.4 (#227) - active provider/model badge. Reads
-                         /api/providers/config and links to Connect to
-                         Providers; navigation goes through _navigateTo so
-                         the SPA hash router stays consistent. -->
                     <crowclaw-active-model-badge
                       .connectHref=${'#connect'}
                       @navigate-providers=${(e: CustomEvent<{ href: string }>) => this._onActiveModelClick(e)}
@@ -1514,6 +1629,8 @@ export class CrowClawApp extends LitElement {
                       <option value="dark">${t('app.theme.dark')}</option>
                       <option value="light">${t('app.theme.light')}</option>
                     </select>
+
+                    ${this._renderIdentityChip(t)}
                   </div>
                 </header>
 
@@ -1558,39 +1675,21 @@ export class CrowClawApp extends LitElement {
 
                 ${this.showOnboarding
                   ? html`
-                      <!-- v0.7.0 onboarding (issue #174, agent A1). Shown when
-                           shouldShowOnboarding(systemStatus) is true. -->
                       <div class="vw on">
                         <crowclaw-onboarding></crowclaw-onboarding>
                       </div>
                     `
-                  : html`
-                      <!-- #246 Phase A: 4-surface render. The legacy
-                           crowclaw-agent-view block was removed; its
-                           content lives under Settings - Agent now. -->
-                      <div class="vw ${this.currentView === 'chat' ? 'on' : ''}">
-                        <crowclaw-chat-view></crowclaw-chat-view>
-                      </div>
-                      <div class="vw ${this.currentView === 'connect' ? 'on' : ''}">
-                        <div class="mh"><h2>Connect</h2><p>Providers, integrations, and service connections</p></div>
-                        <div class="mb"><crowclaw-connect-view></crowclaw-connect-view></div>
-                      </div>
-                      <div class="vw ${this.currentView === 'automate' ? 'on' : ''}">
-                        <crowclaw-automate-view></crowclaw-automate-view>
-                      </div>
-                      <div class="vw ${this.currentView === 'settings' ? 'on' : ''}">
-                        <crowclaw-settings-view></crowclaw-settings-view>
-                      </div>
-                    `}
+                  : SHELL_VIEWS.map((v) => {
+                      const active = this.currentView === v.name;
+                      if (v.lazy && !active) return nothing;
+                      return html`<div class="vw ${active ? 'on' : ''}">${v.render()}</div>`;
+                    })}
               `
             : nothing}
         </main>
       </div>
 
-      <!-- #248: keyboard-help modal. Mounted only while open so a missing
-           crowclaw-shortcut-help element is inert. The component is
-           expected to dispatch crowclaw:close-shortcut-help on dismiss;
-           we also unmount on Esc via the global keydown handler below. -->
+      <!-- Mounted only while open; Esc is also handled globally. -->
       ${this.shortcutHelpOpen
         ? html`<crowclaw-shortcut-help
             @close=${this._shortcutHelpCloseHandler}
@@ -1600,10 +1699,18 @@ export class CrowClawApp extends LitElement {
     `;
   }
 
-  private _logout() {
-    clearAuthToken();
-    this.authenticated = false;
-    showToast('Signed out.', 'info');
+  private async _logout() {
+    // Close realtime channels first so nothing keeps streaming under the
+    // revoked session, then let the server revoke it and clear the cookies.
+    this._resetSessionState();
+    await logout();
+    await this._refreshAuthStatus();
+    // The tokenless local operator (or a proxy identity) is still signed in.
+    if (this.authStatus?.authenticated) {
+      this.authenticated = true;
+      this._initApp();
+    }
+    showToast(useT(this.localeMode)('auth.signedOut'), 'info');
   }
 
   private _navigateTo(view: ViewName) {
@@ -1613,7 +1720,7 @@ export class CrowClawApp extends LitElement {
   }
 
   /**
-   * v0.8.4 (#197) — persona pill bubbles a `persona-switched` CustomEvent
+   * The persona pill bubbles a `persona-switched` CustomEvent
    * after a successful `/api/persona/switch`. The shell reflects the new
    * value in the sidebar's modelName proxy (which is repurposed here as a
    * coarse "active persona" tag for the sidebar footer) and re-fetches
@@ -1637,7 +1744,7 @@ export class CrowClawApp extends LitElement {
   }
 
   /**
-   * v0.8.4 (#227) — active-model badge click. The badge already mutates
+   * Active-model badge click. The badge already mutates
    * `location.hash` via its anchor, but routing through `_navigateTo`
    * keeps the in-memory currentView in sync immediately (avoids a race
    * with the hashchange listener) and closes the mobile sidebar like
@@ -1647,10 +1754,6 @@ export class CrowClawApp extends LitElement {
     void e;
     this._navigateTo('connect');
   }
-
-  // #246 Phase B: the inline `_nav` row helper and per-view SVG getters were
-  // deleted along with `aside.sb`; nav rendering now lives in
-  // `<crowclaw-sidebar>` (components/sidebar.ts).
 }
 
 declare global {

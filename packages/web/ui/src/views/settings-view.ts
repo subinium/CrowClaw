@@ -6,19 +6,23 @@ import { customElement, state } from 'lit/decorators.js';
 // affordances stay where they are.
 import '@lit-labs/virtualizer';
 import {
-  buttonStyles,
+  baseStyles,
   cardStyles,
   tagStyles,
   formStyles,
   tabStyles,
   sectionStyles,
-  searchStyles,
   gridStyles,
   kvStyles,
+  utilityStyles,
+  calloutStyles,
 } from '../lib/shared-styles.js';
+import { onTablistKeydown } from '../lib/tabs.js';
 import { api } from '../lib/api.js';
 import { showToast } from '../components/toast.js';
 import '../components/toggle-switch.js';
+import '../components/button.js';
+import '../components/skeleton.js';
 
 /* ------------------------------------------------------------------ */
 /*  Interfaces                                                        */
@@ -411,26 +415,27 @@ const ADVANCED_TABS: { key: SettingsTab; label: string }[] = [
 const MEMORY_SCOPES = ['All', 'Session', 'User', 'Workspace'] as const;
 
 
-const gradeColor = (grade: string): string => {
+/** Status tone for the security grade; maps to .text-* / .tone-* classes. */
+const gradeTone = (grade: string): 'success' | 'warn' | 'error' => {
   switch (grade.toUpperCase()) {
     case 'A':
     case 'B':
-      return 'var(--success)';
+      return 'success';
     case 'C':
-      return 'var(--warning)';
+      return 'warn';
     default:
-      return 'var(--error)';
+      return 'error';
   }
 };
 
-const severityColor = (severity: string): string => {
+const severityTone = (severity: string): 'warn' | 'error' | 'muted' => {
   switch (severity) {
     case 'warning':
-      return 'var(--warning)';
+      return 'warn';
     case 'critical':
-      return 'var(--error)';
+      return 'error';
     default:
-      return 'var(--text-secondary)';
+      return 'muted';
   }
 };
 
@@ -470,15 +475,16 @@ const formatBytes = (n: number): string =>
 @customElement('crowclaw-settings-view')
 export class SettingsView extends LitElement {
   static styles = [
-    buttonStyles,
+    baseStyles,
     cardStyles,
     tagStyles,
     formStyles,
     tabStyles,
     sectionStyles,
-    searchStyles,
     gridStyles,
     kvStyles,
+    utilityStyles,
+    calloutStyles,
     css`
       :host {
         display: block;
@@ -489,7 +495,7 @@ export class SettingsView extends LitElement {
         box-sizing: border-box;
       }
 
-      /* Tab bar */
+      /* Tab bar: two labelled rows inside one tablist. */
       .tabs {
         display: flex;
         flex-direction: column;
@@ -502,42 +508,21 @@ export class SettingsView extends LitElement {
         display: flex;
         align-items: center;
         gap: var(--sp-2);
+        flex-wrap: wrap;
       }
 
       .tab-row-label {
-        font-size: 10px;
-        font-weight: 600;
-        color: var(--text-muted);
+        min-width: 64px;
+        font-size: var(--text-2xs);
+        font-weight: var(--weight-semibold);
+        color: var(--text-faint);
         text-transform: uppercase;
-        letter-spacing: 1px;
+        letter-spacing: var(--tracking-caps);
         padding-right: var(--sp-2);
-        opacity: 0.7;
       }
 
       .tab-row.advanced .tab {
-        font-size: 10px;
-        opacity: 0.75;
         padding: var(--sp-1) var(--sp-3);
-      }
-
-      .tab {
-        padding: var(--sp-2) var(--sp-4);
-        font-size: var(--text-xs);
-        font-weight: 500;
-        color: var(--text-muted);
-        cursor: pointer;
-        border-bottom: 2px solid transparent;
-        transition: color var(--duration-fast), border-bottom-color var(--duration-fast);
-        user-select: none;
-      }
-
-      .tab:hover {
-        color: var(--text-secondary);
-      }
-
-      .tab.active {
-        color: var(--accent);
-        border-bottom-color: var(--accent);
       }
 
       /* Protection badge (read-only enforced state) */
@@ -547,9 +532,9 @@ export class SettingsView extends LitElement {
         gap: var(--sp-1);
         padding: var(--sp-1) var(--sp-2);
         font-size: var(--text-xs);
-        font-weight: 500;
+        font-weight: var(--weight-medium);
         color: var(--success);
-        background: var(--accent-soft, rgba(46, 160, 67, 0.12));
+        background: var(--accent-soft);
         border: 1px solid var(--success);
         border-radius: var(--radius-sm);
         cursor: help;
@@ -580,7 +565,7 @@ export class SettingsView extends LitElement {
         gap: var(--sp-1);
         margin-bottom: var(--sp-3);
         font-size: var(--text-sm);
-        color: var(--text-primary);
+        color: var(--text);
       }
 
       .profile-summary .label {
@@ -601,7 +586,7 @@ export class SettingsView extends LitElement {
       }
 
       .raw-config-disclosure summary:hover {
-        color: var(--text-secondary);
+        color: var(--text);
       }
 
       /* Summary cards row */
@@ -631,8 +616,8 @@ export class SettingsView extends LitElement {
 
       .summary-card .value {
         font-size: var(--text-lg);
-        font-weight: 700;
-        color: var(--text-primary);
+        font-weight: var(--weight-bold);
+        color: var(--text);
         font-family: var(--font-mono);
       }
 
@@ -644,8 +629,8 @@ export class SettingsView extends LitElement {
         width: 56px;
         height: 56px;
         border-radius: var(--radius-md);
-        font-size: 28px;
-        font-weight: 800;
+        font-size: var(--text-2xl);
+        font-weight: var(--weight-bold);
         font-family: var(--font-mono);
         border: 2px solid;
       }
@@ -666,13 +651,13 @@ export class SettingsView extends LitElement {
       .toggle-info {
         display: flex;
         flex-direction: column;
-        gap: 2px;
+        gap: var(--sp-0-5);
       }
 
       .toggle-name {
         font-size: var(--text-sm);
-        font-weight: 500;
-        color: var(--text-primary);
+        font-weight: var(--weight-medium);
+        color: var(--text);
       }
 
       .toggle-desc {
@@ -697,8 +682,8 @@ export class SettingsView extends LitElement {
       .switch .slider {
         position: absolute;
         inset: 0;
-        background: var(--border);
-        border-radius: 10px;
+        background: var(--control-border);
+        border-radius: var(--radius-pill);
         transition: background var(--duration-fast);
       }
 
@@ -709,13 +694,14 @@ export class SettingsView extends LitElement {
         height: 16px;
         left: 2px;
         bottom: 2px;
-        background: var(--text-primary);
+        background: var(--on-accent);
+        box-shadow: var(--shadow-sm);
         border-radius: 50%;
         transition: transform var(--duration-fast);
       }
 
       .switch input:checked + .slider {
-        background: var(--accent);
+        background: var(--accent-strong);
       }
 
       .switch input:checked + .slider::before {
@@ -733,7 +719,7 @@ export class SettingsView extends LitElement {
         text-align: left;
         padding: var(--sp-2) var(--sp-3);
         font-size: var(--text-xs);
-        font-weight: 600;
+        font-weight: var(--weight-semibold);
         color: var(--text-muted);
         text-transform: uppercase;
         letter-spacing: 0.6px;
@@ -742,7 +728,7 @@ export class SettingsView extends LitElement {
 
       .data-table td {
         padding: var(--sp-2) var(--sp-3);
-        color: var(--text-primary);
+        color: var(--text);
         border-bottom: 1px solid var(--border);
       }
 
@@ -760,15 +746,8 @@ export class SettingsView extends LitElement {
       }
 
       .filter-row select {
-        padding: var(--sp-1) var(--sp-3);
-        border: 1px solid var(--border);
-        background: var(--bg-input);
-        color: var(--text-primary);
-        font-size: var(--text-xs);
-        font-family: inherit;
-        outline: none;
-        border-radius: var(--radius-sm);
-        cursor: pointer;
+        width: auto;
+        min-width: 140px;
       }
 
       .filter-row input {
@@ -776,9 +755,6 @@ export class SettingsView extends LitElement {
         flex: 1;
       }
 
-      .filter-row select:focus {
-        border-color: var(--accent);
-      }
 
       /* Memory list */
       .mem-list {
@@ -809,12 +785,12 @@ export class SettingsView extends LitElement {
         border-bottom: 1px solid var(--border);
       }
       .fb-row.fb-head {
-        font-weight: 600;
+        font-weight: var(--weight-semibold);
         font-size: var(--text-xs);
-        background: var(--bg-card);
+        background: var(--surface-1);
         position: sticky;
         top: 0;
-        z-index: 1;
+        z-index: var(--z-raised);
       }
       .fb-virt {
         display: block;
@@ -831,8 +807,8 @@ export class SettingsView extends LitElement {
       }
 
       .mem-item:hover {
-        border-color: rgba(255, 255, 255, 0.14);
-        background: var(--bg-card-hover);
+        border-color: var(--border-strong);
+        background: var(--surface-2);
       }
 
       .mem-item.selected {
@@ -849,8 +825,8 @@ export class SettingsView extends LitElement {
 
       .mem-key {
         font-size: var(--text-sm);
-        font-weight: 600;
-        color: var(--text-primary);
+        font-weight: var(--weight-semibold);
+        color: var(--text);
         font-family: var(--font-mono);
       }
 
@@ -885,14 +861,14 @@ export class SettingsView extends LitElement {
 
       .mem-detail-key {
         font-size: var(--text-sm);
-        font-weight: 600;
-        color: var(--text-primary);
+        font-weight: var(--weight-semibold);
+        color: var(--text);
         font-family: var(--font-mono);
       }
 
       .mem-detail-body {
         font-size: var(--text-sm);
-        color: var(--text-secondary);
+        color: var(--text-muted);
         white-space: pre-wrap;
         word-break: break-word;
         line-height: 1.6;
@@ -911,10 +887,10 @@ export class SettingsView extends LitElement {
       .mem-redaction {
         display: inline-flex;
         align-items: center;
-        gap: 4px;
-        padding: 1px 6px;
-        font-size: 9px;
-        font-weight: 600;
+        gap: var(--sp-1);
+        padding: 1px var(--sp-1-5);
+        font-size: var(--text-2xs);
+        font-weight: var(--weight-semibold);
         letter-spacing: 0.3px;
         text-transform: uppercase;
         border-radius: var(--radius-sm);
@@ -924,20 +900,20 @@ export class SettingsView extends LitElement {
 
       .mem-redaction.low {
         color: var(--success);
-        background: rgba(48, 209, 88, 0.08);
-        border-color: rgba(48, 209, 88, 0.25);
+        background: var(--success-soft);
+        border-color: var(--success-border);
       }
 
       .mem-redaction.medium {
-        color: var(--warn, #ffcc00);
-        background: rgba(255, 204, 0, 0.1);
-        border-color: rgba(255, 204, 0, 0.35);
+        color: var(--warn);
+        background: var(--warn-soft);
+        border-color: var(--warn-border);
       }
 
       .mem-redaction.high {
         color: var(--error);
-        background: rgba(255, 69, 58, 0.1);
-        border-color: rgba(255, 69, 58, 0.4);
+        background: var(--error-soft);
+        border-color: var(--error-border);
       }
 
       .mem-bulk-bar {
@@ -953,13 +929,13 @@ export class SettingsView extends LitElement {
       }
 
       .mem-bulk-bar.armed {
-        border-color: rgba(255, 69, 58, 0.4);
-        background: rgba(255, 69, 58, 0.05);
+        border-color: var(--error-border);
+        background: var(--error-soft);
       }
 
       .mem-bulk-count {
-        font-weight: 600;
-        color: var(--text-primary);
+        font-weight: var(--weight-semibold);
+        color: var(--text);
         font-family: var(--font-mono);
       }
 
@@ -999,21 +975,21 @@ export class SettingsView extends LitElement {
       }
 
       .mem-row-detail-banner.medium {
-        color: var(--warn, #ffcc00);
-        background: rgba(255, 204, 0, 0.08);
-        border: 1px solid rgba(255, 204, 0, 0.25);
+        color: var(--warn);
+        background: var(--warn-soft);
+        border: 1px solid var(--warn-border);
       }
 
       .mem-row-detail-banner.high {
         color: var(--error);
-        background: rgba(255, 69, 58, 0.08);
-        border: 1px solid rgba(255, 69, 58, 0.3);
+        background: var(--error-soft);
+        border: 1px solid var(--error-border);
       }
 
       .warn-box {
-        border: 1px solid rgba(255, 204, 0, 0.35);
-        background: rgba(255, 204, 0, 0.08);
-        color: var(--text-secondary);
+        border: 1px solid var(--warn-border);
+        background: var(--warn-soft);
+        color: var(--text-muted);
         border-radius: var(--radius-md);
         padding: var(--sp-3);
         font-size: var(--text-xs);
@@ -1022,7 +998,7 @@ export class SettingsView extends LitElement {
 
       .preview-box {
         border: 1px solid var(--border);
-        background: var(--bg-card);
+        background: var(--surface-1);
         border-radius: var(--radius-md);
         padding: var(--sp-3);
         margin-top: var(--sp-3);
@@ -1037,7 +1013,7 @@ export class SettingsView extends LitElement {
       .diff-box {
         font-family: var(--font-mono);
         font-size: var(--text-xs);
-        color: var(--text-secondary);
+        color: var(--text-muted);
         white-space: pre-wrap;
         word-break: break-word;
         max-height: 220px;
@@ -1047,26 +1023,18 @@ export class SettingsView extends LitElement {
 
       /* Log output */
       .log-output {
-        background: rgba(0, 0, 0, 0.3);
+        background: var(--surface-inset);
         border: 1px solid var(--border);
         border-radius: var(--radius-md);
         padding: var(--sp-3);
         font-family: var(--font-mono);
         font-size: var(--text-xs);
-        color: var(--text-secondary);
+        color: var(--text-muted);
         line-height: 1.6;
         max-height: 500px;
         overflow-y: auto;
         white-space: pre-wrap;
         word-break: break-all;
-      }
-
-      /* Save row */
-      .form-actions {
-        display: flex;
-        justify-content: flex-end;
-        gap: var(--sp-2);
-        margin-top: var(--sp-4);
       }
 
       /* Status text */
@@ -1102,7 +1070,7 @@ export class SettingsView extends LitElement {
       .scope-btn {
         padding: var(--sp-1) var(--sp-3);
         font-size: var(--text-xs);
-        font-weight: 500;
+        font-weight: var(--weight-medium);
         color: var(--text-muted);
         background: var(--surface-1);
         border: 1px solid var(--border);
@@ -1112,8 +1080,8 @@ export class SettingsView extends LitElement {
       }
 
       .scope-btn:hover {
-        color: var(--text-secondary);
-        border-color: rgba(255, 255, 255, 0.15);
+        color: var(--text);
+        border-color: var(--border-strong);
       }
 
       .scope-btn.active {
@@ -1132,8 +1100,119 @@ export class SettingsView extends LitElement {
 
       .section-title {
         font-size: var(--text-base);
-        font-weight: 600;
-        color: var(--text-primary);
+        font-weight: var(--weight-semibold);
+        color: var(--text);
+      }
+
+      /* Card internals (tool, preset and skill cards) */
+      .card-name {
+        display: flex;
+        align-items: center;
+        gap: var(--sp-2);
+        font-size: var(--text-sm);
+        font-weight: var(--weight-semibold);
+        color: var(--text);
+        margin-bottom: var(--sp-1);
+      }
+
+      .card-desc {
+        font-size: var(--text-xs);
+        color: var(--text-muted);
+        line-height: var(--leading-normal);
+        margin-bottom: var(--sp-3);
+      }
+
+      .card-footer {
+        display: flex;
+        justify-content: flex-end;
+        gap: var(--sp-2);
+        margin-top: var(--sp-3);
+        padding-top: var(--sp-3);
+        border-top: 1px solid var(--border);
+      }
+
+      .card-footer.start {
+        justify-content: flex-start;
+      }
+
+      .tag-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--sp-1);
+        margin-top: var(--sp-2);
+      }
+
+      .sub-card.pad {
+        padding: var(--sp-3);
+      }
+
+      .sub-card.form-card {
+        padding: var(--sp-5);
+        margin-bottom: var(--sp-5);
+      }
+
+      .form-card-title {
+        font-size: var(--text-base);
+        font-weight: var(--weight-semibold);
+        color: var(--text);
+        margin-bottom: var(--sp-4);
+      }
+
+      .mem-detail-body.short {
+        max-height: 160px;
+      }
+
+      .toggle-row.boxed {
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+      }
+
+      .err-note {
+        font-size: var(--text-xs);
+        color: var(--text-muted);
+        margin-left: var(--sp-1);
+      }
+
+      .active-model-line {
+        display: flex;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: var(--sp-2);
+      }
+
+      .active-model {
+        font-family: var(--font-mono);
+        font-size: var(--text-sm);
+        color: var(--text);
+      }
+
+      .actions-row > .section-header,
+      .actions-row > .sec-h {
+        border: none;
+        padding: 0;
+        margin: 0;
+      }
+
+      .summary-card.grade-card {
+        display: flex;
+        align-items: center;
+        gap: var(--sp-4);
+      }
+
+      .grade-badge[data-tone='success'] { color: var(--success); border-color: var(--success); }
+      .grade-badge[data-tone='warn'] { color: var(--warn); border-color: var(--warn); }
+      .grade-badge[data-tone='error'] { color: var(--error); border-color: var(--error); }
+
+      /* Feedback virtualized row columns (mirror the table headers). */
+      .fb-c-time,
+      .fb-c-tool { flex: 1.2; min-width: 0; }
+      .fb-c-status { flex: 1.4; min-width: 0; }
+      .fb-c-dur { flex: 0.8; min-width: 0; }
+      .fb-c-sess { flex: 1; min-width: 0; }
+
+      .switch input:focus-visible + .slider {
+        outline: var(--focus-ring);
+        outline-offset: var(--focus-ring-offset);
       }
     `,
   ];
@@ -2179,40 +2258,44 @@ export class SettingsView extends LitElement {
 
   render() {
     return html`
-      <div class="tabs">
-        <div class="tab-row" role="tablist" aria-label="Settings tabs">
-          <span class="tab-row-label">Settings</span>
-          ${PRIMARY_TABS.map(
-            (t) => html`
-              <div
-                class="tab ${this.activeTab === t.key ? 'active' : ''}"
-                role="tab"
-                aria-selected=${this.activeTab === t.key}
-                @click=${() => this._switchTab(t.key)}
-              >
-                ${t.label}
-              </div>
-            `,
-          )}
+      <!-- One tablist spanning both rows so arrow keys reach every tab;
+           the row labels are presentational. -->
+      <div class="tabs" role="tablist" aria-label="Settings sections" @keydown=${onTablistKeydown}>
+        <div class="tab-row">
+          <span class="tab-row-label" aria-hidden="true">Settings</span>
+          ${PRIMARY_TABS.map((t) => this._renderTab(t))}
         </div>
-        <div class="tab-row advanced" role="tablist" aria-label="Advanced tabs">
-          <span class="tab-row-label">Advanced</span>
-          ${ADVANCED_TABS.map(
-            (t) => html`
-              <div
-                class="tab ${this.activeTab === t.key ? 'active' : ''}"
-                role="tab"
-                aria-selected=${this.activeTab === t.key}
-                @click=${() => this._switchTab(t.key)}
-              >
-                ${t.label}
-              </div>
-            `,
-          )}
+        <div class="tab-row advanced">
+          <span class="tab-row-label" aria-hidden="true">Advanced</span>
+          ${ADVANCED_TABS.map((t) => this._renderTab(t))}
         </div>
       </div>
 
-      ${this._renderActiveTab()}
+      <div
+        role="tabpanel"
+        id="settings-panel"
+        aria-labelledby="settings-tab-${this.activeTab}"
+      >
+        ${this._renderActiveTab()}
+      </div>
+    `;
+  }
+
+  private _renderTab(t: { key: SettingsTab; label: string }) {
+    const selected = this.activeTab === t.key;
+    return html`
+      <button
+        type="button"
+        class="tab ${selected ? 'active' : ''}"
+        role="tab"
+        id="settings-tab-${t.key}"
+        aria-selected=${selected ? 'true' : 'false'}
+        aria-controls="settings-panel"
+        tabindex=${selected ? '0' : '-1'}
+        @click=${() => this._switchTab(t.key)}
+      >
+        ${t.label}
+      </button>
     `;
   }
 
@@ -2248,6 +2331,7 @@ export class SettingsView extends LitElement {
 
   private _renderPlugins() {
     return html`
+      <p class="callout in">The Harness view edits prompt order, models, skills, tools, MCP and presets as one document, with drag-and-drop reordering, a JSON view and a diff before saving. <a href="#harness">Open Harness</a></p>
       ${this._renderSkillsSection()}
       ${this._renderConfigPresetsSection()}
       <div class="section-block">
@@ -2261,24 +2345,25 @@ export class SettingsView extends LitElement {
 
   private _renderAgent() {
     const cfg = this.agentConfig;
-    if (!cfg) return html`<div class="status-msg">Loading...</div>`;
+    if (!cfg) return html`<crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>`;
 
     const primary = this.providersConfig?.primary;
     const activeModelLine = primary?.model
-      ? html`<div class="form-group">
-          <span class="label" style="color:var(--text-muted);font-size:var(--text-xs)">Active model:</span>
-          <span style="font-family:var(--font-mono);font-size:var(--text-sm);color:var(--text-primary);margin-left:var(--sp-2)">${primary.model}</span>
-          <span style="color:var(--text-muted);margin:0 var(--sp-2)">·</span>
-          <a href="#connect" style="color:var(--accent);font-size:var(--text-xs);text-decoration:none">Edit in Connect → Providers</a>
+      ? html`<div class="form-group active-model-line">
+          <span class="text-muted text-xs">Active model:</span>
+          <span class="active-model">${primary.model}</span>
+          <span class="text-muted" aria-hidden="true">·</span>
+          <a class="text-xs" href="#connect">Edit in Connect → Providers</a>
         </div>`
-      : html`<div class="form-group">
-          <span class="label" style="color:var(--text-muted);font-size:var(--text-xs)">Active model:</span>
-          <span style="font-size:var(--text-sm);color:var(--text-muted);margin-left:var(--sp-2)">not configured</span>
-          <span style="color:var(--text-muted);margin:0 var(--sp-2)">·</span>
-          <a href="#connect" style="color:var(--accent);font-size:var(--text-xs);text-decoration:none">Set in Connect → Providers</a>
+      : html`<div class="form-group active-model-line">
+          <span class="text-muted text-xs">Active model:</span>
+          <span class="text-sm text-muted">not configured</span>
+          <span class="text-muted" aria-hidden="true">·</span>
+          <a class="text-xs" href="#connect">Set in Connect → Providers</a>
         </div>`;
 
     return html`
+      <p class="callout in">The Harness view edits prompt order, models, skills, tools, MCP and presets as one document, with drag-and-drop reordering, a JSON view and a diff before saving. <a href="#harness">Open Harness</a></p>
       <div class="section-block">
         <div class="section-header">Agent Configuration</div>
 
@@ -2388,7 +2473,7 @@ export class SettingsView extends LitElement {
           <div class="form-hint">Maximum character length for tool results (100-20000)</div>
         </div>
 
-        <div class="sub-card" style="margin-top:var(--sp-3)">
+        <div class="sub-card mt-3">
           <div class="toggle-row">
             <div class="toggle-info">
               <div class="toggle-name">Concurrent Tool Calls</div>
@@ -2457,14 +2542,13 @@ export class SettingsView extends LitElement {
           : nothing}
 
         <div class="form-actions">
-          <button class="btn" @click=${this._loadAgentConfig}>Reset</button>
-          <button
-            class="btn btn-p"
+          <crowclaw-button variant="secondary" @click=${this._loadAgentConfig}>Reset</crowclaw-button>
+          <crowclaw-button
+            variant="primary"
             ?disabled=${this.agentSaving}
-            @click=${this._saveAgentConfig}
-          >
+            @click=${this._saveAgentConfig}>
             ${this.agentSaving ? 'Saving...' : 'Save Configuration'}
-          </button>
+          </crowclaw-button>
         </div>
       </div>
 
@@ -2478,15 +2562,15 @@ export class SettingsView extends LitElement {
     return html`
       <div class="section-block">
         <div class="actions-row">
-          <div class="section-header" style="border:none;padding:0;margin:0">Provider Slots</div>
-          <a href="#connect" style="font-size:var(--text-xs)">Edit in Connect</a>
+          <div class="section-header">Provider Slots</div>
+          <a href="#connect" class="text-xs">Edit in Connect</a>
         </div>
         ${slots.length === 0
-          ? html`<div class="status-msg" style="color:var(--text-muted)">No provider slots configured.</div>`
+          ? html`<div class="status-msg text-muted">No provider slots configured.</div>`
           : html`
               <div class="compact-grid">
                 ${slots.map(([slot, provider]) => html`
-                  <div class="sub-card" style="padding:var(--sp-3)">
+                  <div class="sub-card pad">
                     <div class="kv">
                       <span class="kv-k">${slot}</span>
                       <span class="kv-v">${provider.provider ?? '--'}</span>
@@ -2503,13 +2587,13 @@ export class SettingsView extends LitElement {
                       ? html`<div class="status-msg">${this.providerTestResults[slot]}</div>`
                       : nothing}
                     <div class="form-actions">
-                      <button
-                        class="btn"
+                      <crowclaw-button
+                        variant="secondary" size="sm"
                         ?disabled=${this.providerTestSlot === slot}
                         @click=${() => this._testProviderSlot(slot, provider)}
                       >
                         ${this.providerTestSlot === slot ? 'Testing...' : 'Test'}
-                      </button>
+                      </crowclaw-button>
                     </div>
                   </div>
                 `)}
@@ -2526,24 +2610,33 @@ export class SettingsView extends LitElement {
       <div class="section-block">
         <div class="section-header">Identity</div>
         <p class="hint">Manage agent personas and toolset overrides. MCP servers in <a href="#connect">Connect</a>.</p>
-        <div class="tabs" role="tablist" aria-label="Identity tabs">
-          <div class="tab ${this.identityTab === 'personas' ? 'active' : ''}"
-               role="tab"
-               aria-selected=${this.identityTab === 'personas'}
-               @click=${() => { this.identityTab = 'personas'; }}>Personas</div>
-          <div class="tab ${this.identityTab === 'toolsets' ? 'active' : ''}"
-               role="tab"
-               aria-selected=${this.identityTab === 'toolsets'}
-               @click=${() => { this.identityTab = 'toolsets'; }}>Toolsets</div>
+        <div class="tabs" role="tablist" aria-label="Identity" @keydown=${onTablistKeydown}>
+          ${(['personas', 'toolsets'] as const).map((key) => {
+            const selected = this.identityTab === key;
+            return html`
+              <button
+                type="button"
+                class="tab ${selected ? 'active' : ''}"
+                role="tab"
+                id="identity-tab-${key}"
+                aria-selected=${selected ? 'true' : 'false'}
+                aria-controls="identity-panel"
+                tabindex=${selected ? '0' : '-1'}
+                @click=${() => { this.identityTab = key; }}
+              >${key === 'personas' ? 'Personas' : 'Toolsets'}</button>
+            `;
+          })}
         </div>
-        ${this._renderIdentityTabContent()}
+        <div role="tabpanel" id="identity-panel" aria-labelledby="identity-tab-${this.identityTab}">
+          ${this._renderIdentityTabContent()}
+        </div>
       </div>
     `;
   }
 
   private _renderIdentityTabContent() {
     if (this._identityLoading) {
-      return html`<div class="status-msg">Loading ${this.identityTab}…</div>`;
+      return html`<crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>`;
     }
     if (this.identityTab === 'personas') {
       return this._renderPersonasPanel();
@@ -2565,7 +2658,7 @@ export class SettingsView extends LitElement {
     return html`
       ${preview
         ? html`
-            <div class="sub-card" style="padding:var(--sp-3);margin-bottom:var(--sp-3)">
+            <div class="sub-card pad mb-3">
               <div class="kv">
                 <span class="kv-k">Active persona preview</span>
                 <span class="kv-v">${preview.name}</span>
@@ -2574,7 +2667,7 @@ export class SettingsView extends LitElement {
                 ? html`<div class="diff-box">${JSON.stringify(preview.identity, null, 2)}</div>`
                 : nothing}
               ${preview.promptPreview
-                ? html`<div class="mem-detail-body" style="max-height:160px">${preview.promptPreview}</div>`
+                ? html`<div class="mem-detail-body short">${preview.promptPreview}</div>`
                 : nothing}
             </div>
           `
@@ -2604,9 +2697,9 @@ export class SettingsView extends LitElement {
 
   private _renderToolOverrides() {
     return html`
-      <div class="sec-h" style="margin-top:var(--sp-5)">Individual tool overrides</div>
+      <div class="sec-h mt-5">Individual tool overrides</div>
       ${this.toolsLoading
-        ? html`<div class="status-msg">Loading tools…</div>`
+        ? html`<crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>`
         : this.tools.length === 0
           ? html`<crowclaw-empty
               icon="skills"
@@ -2625,12 +2718,12 @@ export class SettingsView extends LitElement {
     const enabled = !tool.disabled;
     return html`
       <div class="card">
-        <div class="card-name" style="font-size:var(--text-sm);font-weight:600;color:var(--text-primary);margin-bottom:var(--sp-1);display:flex;align-items:center;gap:var(--sp-2)">
+        <div class="card-name">
           ${tool.name}
           ${enabled ? nothing : html`<span class="tag">Disabled</span>`}
         </div>
-        <div class="card-desc" style="font-size:var(--text-xs);color:var(--text-secondary);line-height:1.5;margin-bottom:var(--sp-3)">${tool.description || 'No description'}</div>
-        <div class="card-footer" style="display:flex;justify-content:flex-end;margin-top:var(--sp-3);padding-top:var(--sp-3);border-top:1px solid var(--border)">
+        <div class="card-desc">${tool.description || 'No description'}</div>
+        <div class="card-footer">
           <crowclaw-toggle
             .checked=${enabled}
             aria-label="Toggle tool ${tool.name}"
@@ -2644,15 +2737,15 @@ export class SettingsView extends LitElement {
   private _renderPresetCard(preset: Preset) {
     return html`
       <div class="card">
-        <div class="card-name" style="font-size:var(--text-sm);font-weight:600;color:var(--text-primary);margin-bottom:var(--sp-1);display:flex;align-items:center;gap:var(--sp-2)">
+        <div class="card-name">
           ${preset.name}
-          ${preset.active ? html`<span class="tag" style="color:var(--success)">Active</span>` : nothing}
+          ${preset.active ? html`<span class="tag ok">Active</span>` : nothing}
         </div>
-        <div class="card-desc" style="font-size:var(--text-xs);color:var(--text-secondary);line-height:1.5;margin-bottom:var(--sp-3)">${preset.description || 'No description'}</div>
-        <div class="card-footer" style="display:flex;justify-content:flex-end;margin-top:var(--sp-3);padding-top:var(--sp-3);border-top:1px solid var(--border)">
+        <div class="card-desc">${preset.description || 'No description'}</div>
+        <div class="card-footer">
           ${preset.active
             ? html`<span class="tag ok">Activated</span>`
-            : html`<button class="btn btn-p" @click=${() => this._activatePreset(preset)}>Activate</button>`}
+            : html`<crowclaw-button variant="primary" size="sm" @click=${() => this._activatePreset(preset)}>Activate</crowclaw-button>`}
         </div>
       </div>
     `;
@@ -2666,8 +2759,8 @@ export class SettingsView extends LitElement {
         <div class="section-header">Skills</div>
         <p class="hint">Reusable skill definitions that map trigger phrases to tool execution steps.</p>
 
-        <div class="sub-card" style="padding:var(--sp-3)">
-          <div class="filter-row" style="margin-bottom:0">
+        <div class="sub-card pad">
+          <div class="filter-row mb-0">
             <input
               class="srch"
               type="text"
@@ -2676,13 +2769,13 @@ export class SettingsView extends LitElement {
               .value=${this.skillMatchQuery}
               @input=${(e: InputEvent) => { this.skillMatchQuery = (e.target as HTMLInputElement).value; }}
             />
-            <button class="btn" ?disabled=${this.skillMatching} @click=${this._matchSkills}>
+            <crowclaw-button variant="secondary" size="sm" ?disabled=${this.skillMatching} @click=${this._matchSkills}>
               ${this.skillMatching ? 'Matching...' : 'Match'}
-            </button>
+            </crowclaw-button>
           </div>
           ${this.skillMatches.length > 0
             ? html`
-                <div style="display:flex;flex-direction:column;gap:var(--sp-2);margin-top:var(--sp-3)">
+                <div class="stack mt-3">
                   ${this.skillMatches.map((m) => html`
                     <div class="kv">
                       <span class="kv-k">${m.title}</span>
@@ -2701,23 +2794,23 @@ export class SettingsView extends LitElement {
                  aria-label="Search skills"
                  .value=${this.skillSearch}
                  @input=${(e: InputEvent) => { this.skillSearch = (e.target as HTMLInputElement).value; }}>
-          <button class="btn btn-p"
+          <crowclaw-button variant="primary"
                   aria-label="Create skill"
                   @click=${() => { this._resetSkillForm(); this.showSkillForm = true; this.showImportForm = false; }}>
             Create Skill
-          </button>
-          <button class="btn"
+          </crowclaw-button>
+          <crowclaw-button variant="secondary"
                   aria-label="Import skill from markdown"
                   @click=${() => { this.showImportForm = !this.showImportForm; this.showSkillForm = false; this._resetSkillForm(); }}>
             Import SKILL.md
-          </button>
+          </crowclaw-button>
         </div>
 
         ${this.showImportForm ? this._renderImportForm() : nothing}
         ${this.showSkillForm ? this._renderSkillForm() : nothing}
 
         ${this.skillsLoading
-          ? html`<div class="status-msg">Loading skills…</div>`
+          ? html`<crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>`
           : this._filteredSkills.length === 0
             ? this.skills.length === 0
               ? html`<crowclaw-empty
@@ -2744,21 +2837,21 @@ export class SettingsView extends LitElement {
   private _renderSkillCard(skill: Skill) {
     return html`
       <div class="card ${this.editingSkillSlug === skill.slug ? 'editing' : ''}">
-        <div class="card-name" style="font-size:var(--text-sm);font-weight:600;color:var(--text-primary);margin-bottom:var(--sp-1)">${skill.title}</div>
-        <div class="card-desc" style="font-size:var(--text-xs);color:var(--text-secondary);line-height:1.5;margin-bottom:var(--sp-3)">${skill.summary || 'No summary'}</div>
+        <div class="card-name">${skill.title}</div>
+        <div class="card-desc">${skill.summary || 'No summary'}</div>
         ${skill.triggers.length > 0
           ? html`
-              <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:var(--sp-2)">
+              <div class="tag-row">
                 ${skill.triggers.map((t) => html`<span class="tag">${t}</span>`)}
               </div>
             `
           : nothing}
-        <div style="display:flex;gap:var(--sp-2);margin-top:var(--sp-3);border-top:1px solid var(--border);padding-top:var(--sp-3)">
-          <button class="btn" aria-label="Preview skill execution" @click=${() => this._previewSkill(skill)}>
+        <div class="card-footer start">
+          <crowclaw-button variant="secondary" size="sm" aria-label="Preview skill execution" @click=${() => this._previewSkill(skill)}>
             ${this.skillPreviewLoading && this.skillPreviewSlug === skill.slug ? 'Previewing...' : 'Preview'}
-          </button>
-          <button class="btn" aria-label="Edit skill" @click=${() => this._editSkill(skill)}>Edit</button>
-          <button class="btn btn-danger" aria-label="Delete skill" @click=${() => this._deleteSkill(skill.slug)}>Delete</button>
+          </crowclaw-button>
+          <crowclaw-button variant="secondary" size="sm" aria-label="Edit skill" @click=${() => this._editSkill(skill)}>Edit</crowclaw-button>
+          <crowclaw-button variant="danger" size="sm" aria-label="Delete skill" @click=${() => this._deleteSkill(skill.slug)}>Delete</crowclaw-button>
         </div>
         ${this.skillPreviewSlug === skill.slug ? this._renderSkillPreview() : nothing}
       </div>
@@ -2767,7 +2860,7 @@ export class SettingsView extends LitElement {
 
   private _renderSkillPreview() {
     if (this.skillPreviewLoading) {
-      return html`<div class="preview-box status-msg">Loading safe preview...</div>`;
+      return html`<div class="preview-box"><crowclaw-skeleton-list rows="4"></crowclaw-skeleton-list></div>`;
     }
     const preview = this.skillPreview;
     if (!preview) return nothing;
@@ -2789,9 +2882,9 @@ export class SettingsView extends LitElement {
           ? html`<div class="kv"><span class="kv-k">Required Tools</span><span class="kv-v">${preview.tools.join(', ')}</span></div>`
           : nothing}
         ${preview.hashMismatch
-          ? html`<div class="warn-box" style="margin-top:var(--sp-2)">Content hash mismatch reported by skill.preview.</div>`
+          ? html`<div class="warn-box mt-2">Content hash mismatch reported by skill.preview.</div>`
           : nothing}
-        <div class="mem-detail-body" style="max-height:180px;margin-top:var(--sp-3)">${preview.instructionPreview || preview.description}</div>
+        <div class="mem-detail-body short mt-3">${preview.instructionPreview || preview.description}</div>
       </div>
     `;
   }
@@ -2799,9 +2892,9 @@ export class SettingsView extends LitElement {
   private _renderSkillForm() {
     const isEdit = this.editingSkillSlug !== null;
     return html`
-      <div class="sub-card" style="padding:var(--sp-5);margin-bottom:var(--sp-5)">
-        <div style="font-size:var(--text-base);font-weight:600;color:var(--text-primary);margin-bottom:var(--sp-4)">${isEdit ? 'Edit Skill' : 'Create Skill'}</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-4)">
+      <div class="sub-card form-card">
+        <div class="form-card-title">${isEdit ? 'Edit Skill' : 'Create Skill'}</div>
+        <div class="form-row">
           <div class="form-group">
             <label class="form-label">Title</label>
             <input class="form-input"
@@ -2845,10 +2938,10 @@ export class SettingsView extends LitElement {
           <div class="form-hint">Tools required by this skill (e.g. web.search, fs.read).</div>
         </div>
         <div class="form-actions">
-          <button class="btn" @click=${() => this._resetSkillForm()}>Cancel</button>
+          <crowclaw-button variant="secondary" @click=${() => this._resetSkillForm()}>Cancel</crowclaw-button>
           ${isEdit
-            ? html`<button class="btn btn-p" @click=${() => this._updateSkill(this.editingSkillSlug!)}>Save Changes</button>`
-            : html`<button class="btn btn-p" @click=${this._createSkill}>Create</button>`}
+            ? html`<crowclaw-button variant="primary" @click=${() => this._updateSkill(this.editingSkillSlug!)}>Save Changes</crowclaw-button>`
+            : html`<crowclaw-button variant="primary" @click=${this._createSkill}>Create</crowclaw-button>`}
         </div>
       </div>
     `;
@@ -2856,8 +2949,8 @@ export class SettingsView extends LitElement {
 
   private _renderImportForm() {
     return html`
-      <div class="sub-card" style="padding:var(--sp-5);margin-bottom:var(--sp-5)">
-        <div style="font-size:var(--text-base);font-weight:600;color:var(--text-primary);margin-bottom:var(--sp-3)">Import SKILL.md</div>
+      <div class="sub-card form-card">
+        <div class="form-card-title">Import SKILL.md</div>
         <div class="form-group">
           <textarea class="form-input"
                     rows="10"
@@ -2866,11 +2959,11 @@ export class SettingsView extends LitElement {
                     @input=${(e: InputEvent) => { this.importText = (e.target as HTMLTextAreaElement).value; }}></textarea>
         </div>
         <div class="form-actions">
-          <button class="btn" @click=${() => { this.showImportForm = false; this.importText = ''; this.skillPreviewSlug = null; this.skillPreview = null; }}>Cancel</button>
-          <button class="btn" ?disabled=${this.skillPreviewLoading} @click=${this._previewImportSkill}>
+          <crowclaw-button variant="secondary" @click=${() => { this.showImportForm = false; this.importText = ''; this.skillPreviewSlug = null; this.skillPreview = null; }}>Cancel</crowclaw-button>
+          <crowclaw-button variant="secondary" ?disabled=${this.skillPreviewLoading} @click=${this._previewImportSkill}>
             ${this.skillPreviewLoading && this.skillPreviewSlug === '__import__' ? 'Previewing...' : 'Preview'}
-          </button>
-          <button class="btn btn-p" @click=${this._importSkillMd}>Import</button>
+          </crowclaw-button>
+          <crowclaw-button variant="primary" @click=${this._importSkillMd}>Import</crowclaw-button>
         </div>
         ${this.skillPreviewSlug === '__import__' ? this._renderSkillPreview() : nothing}
       </div>
@@ -2883,7 +2976,7 @@ export class SettingsView extends LitElement {
         <div class="section-header">Config Presets</div>
         <p class="hint">Bundled configurations that combine MCP servers, skills, and tools into a single activatable preset.</p>
         ${this.configPresetsLoading
-          ? html`<div class="status-msg">Loading config presets…</div>`
+          ? html`<crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>`
           : this.configPresets.length === 0
             ? html`<crowclaw-empty
                 icon="skills"
@@ -2912,10 +3005,10 @@ export class SettingsView extends LitElement {
         ${sec
           ? html`
               <div class="summary-row">
-                <div class="summary-card" style="display:flex;gap:var(--sp-4);align-items:center">
+                <div class="summary-card grade-card">
                   <div
                     class="grade-badge"
-                    style="color:${gradeColor(sec.grade)};border-color:${gradeColor(sec.grade)}"
+                    data-tone=${gradeTone(sec.grade)}
                   >
                     ${sec.grade.toUpperCase()}
                   </div>
@@ -2934,7 +3027,7 @@ export class SettingsView extends LitElement {
                 </div>
                 <div class="summary-card">
                   <div class="label">Critical Events</div>
-                  <div class="value" style="color:var(--error)">
+                  <div class="value text-error">
                     ${sec.stats.critical ?? 0}
                   </div>
                 </div>
@@ -2977,14 +3070,14 @@ export class SettingsView extends LitElement {
                 })}
               </div>
             `
-          : html`<div class="status-msg">Loading security status...</div>`}
+          : html`<crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>`}
 
         <!-- Event log -->
         <div class="actions-row">
-          <div class="sec-h" style="margin-bottom:0">Event Log</div>
-          <button class="btn btn-danger" aria-label="Clear security event log" @click=${this._clearSecurityEvents}>
+          <div class="sec-h mb-0">Event Log</div>
+          <crowclaw-button variant="danger" size="sm" aria-label="Clear security event log" @click=${this._clearSecurityEvents}>
             Clear Log
-          </button>
+          </crowclaw-button>
         </div>
 
         <div class="filter-row">
@@ -3000,6 +3093,7 @@ export class SettingsView extends LitElement {
             }}
           />
           <select
+            class="form-select sm"
             aria-label="Filter events by type"
             @change=${(e: Event) => {
               this.secEventTypeFilter = (e.target as HTMLSelectElement).value;
@@ -3013,6 +3107,7 @@ export class SettingsView extends LitElement {
             <option value="policy">Policy</option>
           </select>
           <select
+            class="form-select sm"
             aria-label="Filter events by severity"
             @change=${(e: Event) => {
               this.secEventSeverityFilter = (e.target as HTMLSelectElement).value;
@@ -3028,7 +3123,7 @@ export class SettingsView extends LitElement {
 
         ${this.securityEvents.length > 0
           ? html`
-              <div class="sub-card" style="overflow-x:auto">
+              <div class="sub-card scroll-x">
                 <table class="data-table">
                   <thead>
                     <tr>
@@ -3042,16 +3137,16 @@ export class SettingsView extends LitElement {
                     ${this.securityEvents.map(
                       (ev) => html`
                         <tr>
-                          <td style="white-space:nowrap;font-family:var(--font-mono);font-size:var(--text-xs)">
+                          <td class="mono nowrap">
                             ${formatTime(ev.timestamp)}
                           </td>
                           <td><span class="tag">${ev.type}</span></td>
                           <td>
-                            <span style="color:${severityColor(ev.severity)};font-weight:600;font-size:var(--text-xs)">
+                            <span class="strong text-xs text-${severityTone(ev.severity)}">
                               ${ev.severity.toUpperCase()}
                             </span>
                           </td>
-                          <td style="color:var(--text-secondary)">${ev.detail}</td>
+                          <td class="text-muted">${ev.detail}</td>
                         </tr>
                       `,
                     )}
@@ -3059,7 +3154,7 @@ export class SettingsView extends LitElement {
                 </table>
               </div>
             `
-          : html`<div class="status-msg" style="color:var(--text-muted)">
+          : html`<div class="status-msg text-muted">
               No events recorded.
             </div>`}
       </div>
@@ -3074,8 +3169,8 @@ export class SettingsView extends LitElement {
     return html`
       <div class="section-block">
         <div class="actions-row">
-          <div class="section-header" style="border:none;padding:0;margin:0">Usage</div>
-          <button class="btn btn-danger" aria-label="Reset usage data" @click=${this._resetUsage}>Reset Usage</button>
+          <div class="section-header">Usage</div>
+          <crowclaw-button variant="danger" size="sm" aria-label="Reset usage data" @click=${this._resetUsage}>Reset Usage</crowclaw-button>
         </div>
 
         ${usage
@@ -3126,7 +3221,7 @@ export class SettingsView extends LitElement {
               <div class="sec-h">Recent Entries</div>
               ${usage.entries.length > 0
                 ? html`
-                    <div class="sub-card" style="overflow-x:auto">
+                    <div class="sub-card scroll-x">
                       <table class="data-table">
                         <thead>
                           <tr>
@@ -3146,17 +3241,17 @@ export class SettingsView extends LitElement {
                           ${usage.entries.slice(0, 20).map(
                             (e) => html`
                               <tr>
-                                <td style="white-space:nowrap;font-family:var(--font-mono);font-size:var(--text-xs)">
+                                <td class="mono nowrap">
                                   ${formatTime(e.timestamp)}
                                 </td>
-                                <td style="font-family:var(--font-mono);font-size:var(--text-xs)">
+                                <td class="mono">
                                   ${e.sessionId ?? '--'}
                                 </td>
-                                <td style="font-family:var(--font-mono);font-size:var(--text-xs)">
+                                <td class="mono">
                                   ${e.toolName ?? '--'}
                                 </td>
                                 <td>${e.provider}</td>
-                                <td style="font-family:var(--font-mono);font-size:var(--text-xs)">
+                                <td class="mono">
                                   ${e.model}
                                 </td>
                                 <td>${formatTokens(e.inputTokens)}</td>
@@ -3180,7 +3275,7 @@ export class SettingsView extends LitElement {
                     @cc-empty-go-chat=${this._navigateToChat}
                   ></crowclaw-empty>`}
             `
-          : html`<div class="status-msg">Loading usage data...</div>`}
+          : html`<crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>`}
       </div>
     `;
   }
@@ -3201,10 +3296,10 @@ export class SettingsView extends LitElement {
   private _renderUsageBreakdown(label: string, rows: Record<string, { tokens: number; cost: number; calls: number }>) {
     const entries = Object.entries(rows);
     if (entries.length === 0) {
-      return html`<div class="status-msg" style="color:var(--text-muted)">No ${label.toLowerCase()} data yet.</div>`;
+      return html`<div class="status-msg text-muted">No ${label.toLowerCase()} data yet.</div>`;
     }
     return html`
-      <div class="sub-card" style="overflow-x:auto;margin-bottom:var(--sp-5)">
+      <div class="sub-card scroll-x mb-5">
         <table class="data-table">
           <thead>
             <tr>
@@ -3218,7 +3313,7 @@ export class SettingsView extends LitElement {
             ${entries.map(
               ([name, stats]) => html`
                 <tr>
-                  <td style="font-family:var(--font-mono);font-size:var(--text-xs)">${name}</td>
+                  <td class="mono">${name}</td>
                   <td>${formatTokens(stats.tokens)}</td>
                   <td>${formatCost(stats.cost)}</td>
                   <td>${stats.calls}</td>
@@ -3236,8 +3331,8 @@ export class SettingsView extends LitElement {
     return html`
       <div class="section-block">
         <div class="actions-row">
-          <div class="section-header" style="border:none;padding:0;margin:0">Learning Loop</div>
-          <button class="btn" @click=${this._loadLearningDashboard}>Refresh</button>
+          <div class="section-header">Learning Loop</div>
+          <crowclaw-button variant="secondary" size="sm" @click=${this._loadLearningDashboard}>Refresh</crowclaw-button>
         </div>
         ${learning
           ? html`
@@ -3261,7 +3356,7 @@ export class SettingsView extends LitElement {
               </div>
               ${learning.drafts.length > 0
                 ? html`
-                    <div class="sub-card" style="overflow-x:auto">
+                    <div class="sub-card scroll-x">
                       <table class="data-table">
                         <thead>
                           <tr>
@@ -3275,8 +3370,8 @@ export class SettingsView extends LitElement {
                           ${learning.drafts.slice(0, 10).map((draft) => html`
                             <tr>
                               <td>
-                                <div style="font-weight:600">${draft.title}</div>
-                                <div style="font-size:var(--text-xs);color:var(--text-muted)">${draft.summary}</div>
+                                <div class="strong">${draft.title}</div>
+                                <div class="text-xs text-muted">${draft.summary}</div>
                               </td>
                               <td><span class="tag">${draft.status}</span></td>
                               <td>${(draft.triggerPhrases ?? []).slice(0, 3).join(', ') || '--'}</td>
@@ -3293,7 +3388,7 @@ export class SettingsView extends LitElement {
                     description="Draft skill suggestions appear here after repeated useful patterns are captured."
                   ></crowclaw-empty>`}
             `
-          : html`<div class="status-msg">Loading learning metrics...</div>`}
+          : html`<crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>`}
       </div>
     `;
   }
@@ -3322,7 +3417,7 @@ export class SettingsView extends LitElement {
           ? html`
               <details class="raw-config-disclosure">
                 <summary>Show raw config</summary>
-                <div class="sub-card" style="margin-top:var(--sp-2)">
+                <div class="sub-card mt-2">
                   ${entries.map(
                     ([k, v]) => html`
                       <div class="kv">
@@ -3334,7 +3429,7 @@ export class SettingsView extends LitElement {
                 </div>
               </details>
             `
-          : html`<div class="status-msg" style="color:var(--text-muted)">
+          : html`<div class="status-msg text-muted">
               No system configuration available.
             </div>`}
       </div>
@@ -3370,7 +3465,7 @@ export class SettingsView extends LitElement {
           </div>
         </div>
         <div class="form-actions">
-          <button class="btn" @click=${this._previewConfigDiff}>Preview Diff</button>
+          <crowclaw-button variant="secondary" @click=${this._previewConfigDiff}>Preview Diff</crowclaw-button>
         </div>
         ${this.configDiffResult
           ? html`<div class="sub-card diff-box">${JSON.stringify(this.configDiffResult, null, 2)}</div>`
@@ -3388,7 +3483,7 @@ export class SettingsView extends LitElement {
 
         <div class="form-group">
           <label class="form-label">Server URL</label>
-          <div class="kv" style="margin-bottom:var(--sp-3)">
+          <div class="kv mb-3">
             <span class="kv-k">Current</span>
             <span class="kv-v">${this.remoteAccess.serverUrl || window.location.origin}</span>
           </div>
@@ -3409,7 +3504,7 @@ export class SettingsView extends LitElement {
           <div class="form-hint">External URL used by remote clients to connect to this server.</div>
         </div>
 
-        <div class="toggle-row" style="border:1px solid var(--border);border-radius:var(--radius-md);margin-top:var(--sp-3)">
+        <div class="toggle-row boxed mt-3">
           <div class="toggle-info">
             <div class="toggle-name">Trust Proxy</div>
             <div class="toggle-desc">Enable when running behind a reverse proxy (e.g. nginx, Cloudflare).</div>
@@ -3427,14 +3522,13 @@ export class SettingsView extends LitElement {
         </div>
 
         <div class="form-actions">
-          <button
-            class="btn btn-p"
+          <crowclaw-button
+            variant="primary"
             aria-label="Save remote access configuration"
             ?disabled=${this.remoteAccessSaving}
-            @click=${this._saveRemoteAccess}
-          >
+            @click=${this._saveRemoteAccess}>
             ${this.remoteAccessSaving ? 'Saving...' : 'Save'}
-          </button>
+          </crowclaw-button>
         </div>
       </div>
     `;
@@ -3448,8 +3542,8 @@ export class SettingsView extends LitElement {
     return html`
       <div class="section-block">
         <div class="actions-row">
-          <div class="section-header" style="border:none;padding:0;margin:0">Diagnostics</div>
-          <button class="btn" aria-label="Refresh diagnostics" @click=${this._loadDiagnostics}>Refresh</button>
+          <div class="section-header">Diagnostics</div>
+          <crowclaw-button variant="secondary" size="sm" aria-label="Refresh diagnostics" @click=${this._loadDiagnostics}>Refresh</crowclaw-button>
         </div>
 
         ${diag
@@ -3457,11 +3551,11 @@ export class SettingsView extends LitElement {
               <div class="summary-row">
                 <div class="summary-card">
                   <div class="label">Node Version</div>
-                  <div class="value" style="font-size:var(--text-sm)">${diag.nodeVersion}</div>
+                  <div class="value text-sm">${diag.nodeVersion}</div>
                 </div>
                 <div class="summary-card">
                   <div class="label">Platform</div>
-                  <div class="value" style="font-size:var(--text-sm)">${diag.platform}</div>
+                  <div class="value text-sm">${diag.platform}</div>
                 </div>
                 <div class="summary-card">
                   <div class="label">WebSocket Connections</div>
@@ -3479,9 +3573,7 @@ export class SettingsView extends LitElement {
                 </div>
               </div>
             `
-          : html`<div class="status-msg" style="color:var(--text-muted)">
-              Loading diagnostics...
-            </div>`}
+          : html`<crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>`}
       </div>
     `;
   }
@@ -3498,26 +3590,26 @@ export class SettingsView extends LitElement {
   private _renderFeedbackEntry(entry: FeedbackEntry) {
     return html`
       <div class="fb-row" role="row">
-        <span style="flex:1.2;font-family:var(--font-mono);font-size:var(--text-xs)">
+        <span class="fb-c-time mono">
           ${formatTime(entry.timestamp)}
         </span>
-        <span style="flex:1.2;font-family:var(--font-mono);font-size:var(--text-xs)">
+        <span class="fb-c-tool mono">
           ${entry.toolName}
         </span>
-        <span style="flex:1.4">
-          <span class="tag" style="color:${entry.ok ? 'var(--success)' : 'var(--error)'}">
+        <span class="fb-c-status">
+          <span class="tag ${entry.ok ? 'ok' : 'er'}">
             ${entry.ok ? 'OK' : 'FAIL'}
           </span>
           ${entry.error
-            ? html`<span style="font-size:var(--text-xs);color:var(--text-muted);margin-left:var(--sp-1)" title=${entry.error}>
+            ? html`<span class="err-note" title=${entry.error}>
                 ${entry.error.length > 40 ? `${entry.error.slice(0, 40)}...` : entry.error}
               </span>`
             : nothing}
         </span>
-        <span style="flex:0.8;font-family:var(--font-mono);font-size:var(--text-xs)">
+        <span class="fb-c-dur mono">
           ${entry.durationMs != null ? `${entry.durationMs}ms` : '--'}
         </span>
-        <span style="flex:1;font-family:var(--font-mono);font-size:var(--text-xs);color:var(--text-muted)">
+        <span class="fb-c-sess mono text-muted">
           ${entry.sessionId.length > 8 ? `${entry.sessionId.slice(0, 8)}...` : entry.sessionId}
         </span>
       </div>
@@ -3575,7 +3667,7 @@ export class SettingsView extends LitElement {
             ${m.pinned ? html`<span class="tag">Pinned</span>` : nothing}
             <span class="tag">${m.scope}</span>
             <span class="tag">${formatBytes(m.sizeBytes ?? 0)}</span>
-            <span style="font-size:var(--text-xs);color:var(--text-muted)">
+            <span class="text-xs text-muted">
               ${formatTime(m.timestamp)}
             </span>
           </div>
@@ -3598,8 +3690,9 @@ export class SettingsView extends LitElement {
         <div class="section-header">Memory Browser</div>
 
         <!-- Session selector -->
-        <div class="filter-row" style="margin-bottom:var(--sp-3)">
+        <div class="filter-row mb-3">
           <select
+            class="form-select sm"
             aria-label="Select memory session"
             @change=${(e: Event) => {
               this.memorySessionId = (e.target as HTMLSelectElement).value || null;
@@ -3627,7 +3720,7 @@ export class SettingsView extends LitElement {
           ? html`
               ${summary
                 ? html`
-                    <div class="summary-row" style="margin-bottom:var(--sp-3)">
+                    <div class="summary-row mb-3">
                       <div class="summary-card">
                         <div class="label">Memory Records</div>
                         <div class="value">${summary.count}</div>
@@ -3689,7 +3782,7 @@ export class SettingsView extends LitElement {
 
               ${this.memories.length > 0
                 ? this._renderMemoryList(selected)
-                : html`<div class="status-msg" style="color:var(--text-muted)">
+                : html`<div class="status-msg text-muted">
                     No memories found for this session.
                   </div>`}
             `
@@ -3702,7 +3795,7 @@ export class SettingsView extends LitElement {
                 cta-event="cc-empty-go-chat"
                 @cc-empty-go-chat=${this._navigateToChat}
               ></crowclaw-empty>`
-            : html`<div class="status-msg" style="color:var(--text-muted)">
+            : html`<div class="status-msg text-muted">
                 Select a session to browse its memories.
               </div>`}
       </div>
@@ -3742,19 +3835,19 @@ export class SettingsView extends LitElement {
         <div class="mem-bulk-actions">
           ${selectedCount > 0
             ? html`
-                <button
-                  class="btn"
+                <crowclaw-button
+                  variant="secondary" size="sm"
                   type="button"
                   aria-label="Clear bulk selection"
                   @click=${() => this._clearBulkSelection()}
-                >Clear</button>
-                <button
-                  class="btn btn-danger"
+                >Clear</crowclaw-button>
+                <crowclaw-button
+                  variant="danger" size="sm"
                   type="button"
                   aria-label="Delete ${selectedCount} selected memor${selectedCount === 1 ? 'y' : 'ies'}"
                   ?disabled=${this.memoryBulkDeleting}
                   @click=${() => this._bulkDeleteMemories()}
-                >${this.memoryBulkDeleting ? 'Deleting...' : `Delete ${selectedCount} selected`}</button>
+                >${this.memoryBulkDeleting ? 'Deleting...' : `Delete ${selectedCount} selected`}</crowclaw-button>
               `
             : nothing}
         </div>
@@ -3789,17 +3882,17 @@ export class SettingsView extends LitElement {
       <div class="mem-detail">
         <div class="mem-detail-header">
           <span class="mem-detail-key">${selected.key}</span>
-          <div style="display:flex;gap:var(--sp-2)">
-            <button class="btn" @click=${() => this._toggleMemoryPin(selected)}>
+          <div class="row">
+            <crowclaw-button variant="secondary" size="sm" @click=${() => this._toggleMemoryPin(selected)}>
               ${selected.pinned ? 'Unpin' : 'Pin'}
-            </button>
-            <button
-              class="btn btn-danger"
+            </crowclaw-button>
+            <crowclaw-button
+              variant="danger" size="sm"
               aria-label="Delete memory record"
               @click=${() => this._deleteMemory(selected.id)}
             >
               Delete
-            </button>
+            </crowclaw-button>
           </div>
         </div>
         ${redaction.level !== 'low'
@@ -3817,7 +3910,7 @@ export class SettingsView extends LitElement {
               </span>
             </div>`
           : nothing}
-        <div class="warn-box" style="margin-bottom:var(--sp-3)">
+        <div class="warn-box mb-3">
           Memory values are stored recall data. Review edits for secrets, credentials, and PII before saving; deletion requires typing DELETE because it permanently removes this recall record.
         </div>
         <textarea
@@ -3826,16 +3919,16 @@ export class SettingsView extends LitElement {
           .value=${this.memoryEditDraft || selected.value}
           @input=${(e: InputEvent) => { this.memoryEditDraft = (e.target as HTMLTextAreaElement).value; }}
         ></textarea>
-        <div class="kv" style="margin-top:var(--sp-3)">
+        <div class="kv mt-3">
           <span class="kv-k">Size / Tokens</span>
           <span class="kv-v">${formatBytes(selected.sizeBytes ?? 0)} / ${formatTokens(Number(selected.metadata?.estimatedTokens ?? 0))}</span>
         </div>
-        <div class="kv" style="margin-top:var(--sp-3)">
+        <div class="kv mt-3">
           <span class="kv-k">Metadata</span>
           <span class="kv-v">${JSON.stringify(selected.metadata ?? {})}</span>
         </div>
         <div class="form-actions">
-          <button class="btn btn-p" @click=${() => this._saveMemory(selected)}>Save Memory</button>
+          <crowclaw-button variant="primary" @click=${() => this._saveMemory(selected)}>Save Memory</crowclaw-button>
         </div>
       </div>
     `;
@@ -3883,11 +3976,11 @@ export class SettingsView extends LitElement {
                 </div>
                 <div class="summary-card">
                   <div class="label">Success</div>
-                  <div class="value" style="color:var(--success)">${stats.success}</div>
+                  <div class="value text-success">${stats.success}</div>
                 </div>
                 <div class="summary-card">
                   <div class="label">Failure</div>
-                  <div class="value" style="color:var(--error)">${stats.failure}</div>
+                  <div class="value text-error">${stats.failure}</div>
                 </div>
                 <div class="summary-card">
                   <div class="label">Success Rate</div>
@@ -3899,7 +3992,7 @@ export class SettingsView extends LitElement {
               <div class="sec-h">Per-Tool Breakdown</div>
               ${Object.keys(stats.byTool).length > 0
                 ? html`
-                    <div class="sub-card" style="overflow-x:auto;margin-bottom:var(--sp-5)">
+                    <div class="sub-card scroll-x mb-5">
                       <table class="data-table">
                         <thead>
                           <tr>
@@ -3918,11 +4011,11 @@ export class SettingsView extends LitElement {
                                 : '0.0';
                               return html`
                                 <tr>
-                                  <td style="font-family:var(--font-mono);font-size:var(--text-xs)">
+                                  <td class="mono">
                                     ${tool}
                                   </td>
-                                  <td style="color:var(--success)">${counts.ok}</td>
-                                  <td style="color:var(--error)">${counts.fail}</td>
+                                  <td class="text-success">${counts.ok}</td>
+                                  <td class="text-error">${counts.fail}</td>
                                   <td>${rate}%</td>
                                 </tr>
                               `;
@@ -3932,11 +4025,11 @@ export class SettingsView extends LitElement {
                       </table>
                     </div>
                   `
-                : html`<div class="status-msg" style="color:var(--text-muted)">
+                : html`<div class="status-msg text-muted">
                     No per-tool data yet.
                   </div>`}
             `
-          : html`<div class="status-msg">Loading feedback data...</div>`}
+          : html`<crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>`}
 
         <!-- Recent entries -->
         <div class="sec-h">Recent Entries</div>
@@ -3950,11 +4043,11 @@ export class SettingsView extends LitElement {
                      still renders as a sticky row above the virtualizer.  -->
                 <div class="sub-card fb-virt-card">
                   <div class="fb-row fb-head" role="row">
-                    <span style="flex:1.2">Time</span>
-                    <span style="flex:1.2">Tool</span>
-                    <span style="flex:1.4">Status</span>
-                    <span style="flex:0.8">Duration</span>
-                    <span style="flex:1">Session</span>
+                    <span class="fb-c-time">Time</span>
+                    <span class="fb-c-tool">Tool</span>
+                    <span class="fb-c-status">Status</span>
+                    <span class="fb-c-dur">Duration</span>
+                    <span class="fb-c-sess">Session</span>
                   </div>
                   <lit-virtualizer
                     class="fb-virt"
@@ -3966,7 +4059,7 @@ export class SettingsView extends LitElement {
                 </div>
               `
             : html`
-                <div class="sub-card" style="overflow-x:auto">
+                <div class="sub-card scroll-x">
                   <table class="data-table">
                     <thead>
                       <tr>
@@ -3981,26 +4074,26 @@ export class SettingsView extends LitElement {
                       ${this.feedbackEntries.map(
                         (entry) => html`
                           <tr>
-                            <td style="white-space:nowrap;font-family:var(--font-mono);font-size:var(--text-xs)">
+                            <td class="mono nowrap">
                               ${formatTime(entry.timestamp)}
                             </td>
-                            <td style="font-family:var(--font-mono);font-size:var(--text-xs)">
+                            <td class="mono">
                               ${entry.toolName}
                             </td>
                             <td>
-                              <span class="tag" style="color:${entry.ok ? 'var(--success)' : 'var(--error)'}">
+                              <span class="tag ${entry.ok ? 'ok' : 'er'}">
                                 ${entry.ok ? 'OK' : 'FAIL'}
                               </span>
                               ${entry.error
-                                ? html`<span style="font-size:var(--text-xs);color:var(--text-muted);margin-left:var(--sp-1)" title=${entry.error}>
+                                ? html`<span class="err-note" title=${entry.error}>
                                     ${entry.error.length > 40 ? `${entry.error.slice(0, 40)}...` : entry.error}
                                   </span>`
                                 : nothing}
                             </td>
-                            <td style="font-family:var(--font-mono);font-size:var(--text-xs)">
+                            <td class="mono">
                               ${entry.durationMs != null ? `${entry.durationMs}ms` : '--'}
                             </td>
-                            <td style="font-family:var(--font-mono);font-size:var(--text-xs);color:var(--text-muted)">
+                            <td class="mono text-muted">
                               ${entry.sessionId.length > 8 ? `${entry.sessionId.slice(0, 8)}...` : entry.sessionId}
                             </td>
                           </tr>

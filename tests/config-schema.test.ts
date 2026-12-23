@@ -68,7 +68,8 @@ describe('Config Schema', () => {
       const section = schema.sections.find((s) => s.id === 'agent') as ConfigSectionSchema;
 
       it('has correct number of fields', () => {
-        expect(section.fields).toHaveLength(5);
+        // 5 loop fields + identity (name, systemPrompt) + generation (temperature, maxTokens)
+        expect(section.fields).toHaveLength(9);
       });
 
       it('maxToolIterations has correct defaults and range', () => {

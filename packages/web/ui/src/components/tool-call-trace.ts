@@ -1,5 +1,6 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 
 /**
  * v0.7 (#179) — Real-time tool execution trace.
@@ -50,50 +51,50 @@ const INLINE_OUTPUT_LIMIT = 500;
 
 @customElement('crowclaw-tool-call-trace')
 export class CrowClawToolCallTrace extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: block;
-      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif);
+      font-family: var(--font-sans);
     }
 
     .trace {
-      background: var(--bg-card, rgba(255, 255, 255, 0.04));
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      border-radius: var(--radius-md, 8px);
-      transition: border-color var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      transition: border-color var(--duration-fast) var(--ease-spring);
       overflow: hidden;
     }
 
     .trace.error {
-      border-color: var(--error, #ff453a);
-      box-shadow: inset 2px 0 0 0 var(--error, #ff453a);
+      border-color: var(--error);
+      box-shadow: inset 2px 0 0 0 var(--error);
     }
 
     /* v0.8.4 #245: running state now uses the muted-blue accent ring
        (was the legacy warning-red surface). */
     .trace.running {
-      border-color: rgba(91, 141, 239, 0.3);
+      border-color: var(--accent-border);
     }
 
     /* --- Header (always visible) --- */
     .header {
       display: flex;
       align-items: center;
-      gap: var(--sp-2, 8px);
-      padding: var(--sp-2, 8px) var(--sp-3, 12px);
+      gap: var(--sp-2);
+      padding: var(--sp-2) var(--sp-3);
       cursor: pointer;
       user-select: none;
     }
 
     .header:hover {
-      background: var(--bg-card-hover, rgba(255, 255, 255, 0.07));
+      background: var(--surface-2);
     }
 
     .chevron {
       width: 12px;
       height: 12px;
-      color: var(--text-muted, #48484a);
-      transition: transform var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      color: var(--text-muted);
+      transition: transform var(--duration-fast) var(--ease-spring);
       flex-shrink: 0;
     }
 
@@ -102,10 +103,10 @@ export class CrowClawToolCallTrace extends LitElement {
     }
 
     .tool-name {
-      font-family: var(--font-mono, 'SF Mono', 'JetBrains Mono', monospace);
-      font-size: var(--text-sm, 13px);
-      font-weight: 500;
-      color: var(--text-primary, #ededef);
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      font-weight: var(--weight-medium);
+      color: var(--text);
       flex: 1;
       min-width: 0;
       overflow: hidden;
@@ -114,9 +115,9 @@ export class CrowClawToolCallTrace extends LitElement {
     }
 
     .duration {
-      font-family: var(--font-mono, 'SF Mono', 'JetBrains Mono', monospace);
-      font-size: var(--text-xs, 11px);
-      color: var(--text-secondary, #8e8e93);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
       flex-shrink: 0;
     }
 
@@ -133,18 +134,18 @@ export class CrowClawToolCallTrace extends LitElement {
       width: 8px;
       height: 8px;
       border-radius: 50%;
-      background: var(--accent, #5b8def);
+      background: var(--accent);
       animation: pulse 1.4s ease-in-out infinite;
     }
 
     .status.ok {
-      color: var(--success, #30d158);
-      font-weight: 600;
+      color: var(--success);
+      font-weight: var(--weight-semibold);
     }
 
     .status.error {
-      color: var(--error, #ff453a);
-      font-weight: 600;
+      color: var(--error);
+      font-weight: var(--weight-semibold);
     }
 
     @keyframes pulse {
@@ -155,8 +156,8 @@ export class CrowClawToolCallTrace extends LitElement {
     /* --- Body (expanded) --- */
     .body {
       display: none;
-      padding: 0 var(--sp-3, 12px) var(--sp-3, 12px);
-      border-top: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+      padding: 0 var(--sp-3) var(--sp-3);
+      border-top: 1px solid var(--border);
     }
 
     .body.open {
@@ -164,27 +165,27 @@ export class CrowClawToolCallTrace extends LitElement {
     }
 
     .section {
-      margin-top: var(--sp-3, 12px);
+      margin-top: var(--sp-3);
     }
 
     .section-label {
-      font-size: var(--text-xs, 11px);
-      font-weight: 500;
+      font-size: var(--text-xs);
+      font-weight: var(--weight-medium);
       text-transform: uppercase;
       letter-spacing: 0.5px;
-      color: var(--text-muted, #48484a);
-      margin-bottom: var(--sp-1, 4px);
+      color: var(--text-muted);
+      margin-bottom: var(--sp-1);
     }
 
     pre {
       margin: 0;
-      padding: var(--sp-2, 8px) var(--sp-3, 12px);
-      background: var(--surface-1, rgba(255, 255, 255, 0.03));
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      border-radius: var(--radius-sm, 6px);
-      font-family: var(--font-mono, 'SF Mono', 'JetBrains Mono', monospace);
-      font-size: var(--text-xs, 11px);
-      color: var(--text-secondary, #8e8e93);
+      padding: var(--sp-2) var(--sp-3);
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
       line-height: 1.5;
       white-space: pre-wrap;
       word-break: break-word;
@@ -195,33 +196,33 @@ export class CrowClawToolCallTrace extends LitElement {
     /* --- Action buttons --- */
     .actions {
       display: flex;
-      gap: var(--sp-2, 8px);
-      margin-top: var(--sp-3, 12px);
+      gap: var(--sp-2);
+      margin-top: var(--sp-3);
       flex-wrap: wrap;
     }
 
     button.action {
-      font-family: var(--font-sans, inherit);
-      font-size: var(--text-xs, 11px);
-      padding: var(--sp-1, 4px) var(--sp-3, 12px);
-      background: var(--surface-1, rgba(255, 255, 255, 0.03));
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      border-radius: var(--radius-sm, 6px);
-      color: var(--text-secondary, #8e8e93);
+      font-family: var(--font-sans);
+      font-size: var(--text-xs);
+      padding: var(--sp-1) var(--sp-3);
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text-muted);
       cursor: pointer;
-      transition: all var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      transition: all var(--duration-fast) var(--ease-spring);
     }
 
     button.action:hover {
-      color: var(--text-primary, #ededef);
-      background: var(--bg-card-hover, rgba(255, 255, 255, 0.07));
+      color: var(--text);
+      background: var(--surface-2);
     }
 
     button.action.why {
-      color: var(--error, #ff453a);
-      border-color: rgba(255, 69, 58, 0.4);
+      color: var(--error);
+      border-color: var(--error-border);
     }
-  `;
+  `];
 
   /** The single trace entry to render. */
   @property({ type: Object }) entry: ToolTraceEntry | null = null;

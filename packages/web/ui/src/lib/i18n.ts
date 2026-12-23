@@ -42,7 +42,7 @@ export const translate = (
   key: TranslationKey,
   vars?: Record<string, string | number>,
 ): string => {
-  let template = translations[locale][key] ?? translations.en[key] ?? key;
+  let template: string = translations[locale][key] ?? translations.en[key] ?? key;
   if (!vars) return template;
   for (const [name, value] of Object.entries(vars)) {
     template = template.replaceAll(`{${name}}`, String(value));

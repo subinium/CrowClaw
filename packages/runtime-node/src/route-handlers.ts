@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { createHmac, randomBytes, timingSafeEqual as cryptoTimingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -27,6 +27,7 @@ import {
   buildEmailDispatch,
   buildGatewayDeliveryPlan,
   buildGatewayIdempotencyKey,
+  buildGatewayRetryPolicy,
   buildGatewaySessionKey,
   buildMatrixDispatch,
   buildSignalDispatch,
@@ -46,6 +47,7 @@ import {
   createTypingIndicator,
   deleteTelegramWebhook,
   evaluateGatewayEndpointPolicy,
+  executeWithRetry,
   getTelegramWebhookInfo,
   normalizeDiscordWebhook,
   normalizeEmailWebhook,
@@ -63,7 +65,6 @@ import {
   probeTelegram,
   probeWhatsApp,
   resolveGatewayEndpointPolicy,
-  sendTelegramMessage,
   setTelegramWebhook,
   verifySlackSignature,
   type GatewayCallerScope,
@@ -84,17 +85,36 @@ import {
 import { InMemorySessionStore } from '@crowclaw/storage';
 import { listToolsetPresets } from '@crowclaw/tools';
 import { createScheduledAgentJob } from '@crowclaw/scheduler';
+import { constantTimeEqual } from '@crowclaw/shared';
+import {
+  authorizeRole,
+  callerScopeForIdentity,
+  checkCsrf,
+  checkWebSocketOrigin,
+  createAuthService,
+  hasRole,
+  isLoopbackHostname,
+  narrowCallerScope,
+  parseCallerScopeHeader,
+} from './auth/index.js';
 import { pruneDeadBridgeProcesses } from './bridge-process.js';
-import { handleCodeBridgeRoutes } from './bridge-routes.js';
+import type { HandleCodeBridgeRoutesOptions } from './bridge-routes.js';
+import { serveDashboardHtml } from './dashboard-asset.js';
+// Shared strict IP literal parsers (deduplicated into core in v0.10.0).
+import { ipv4ToInt, ipv6ToBigInt } from '@crowclaw/core';
 import { pruneStaleBridgeSessions } from './bridge-state.js';
 import { ensureBrowserSession, pruneStaleBrowserSessions, recordBrowserNavigation } from './browser-state.js';
-import { generateConfigSchema, validateConfigUpdate, diffConfigs } from './config-schema.js';
+import { generateConfigSchema, validateConfigUpdate, validateAgentConfigPatch, diffConfigs } from './config-schema.js';
+import { createHarnessDeps, handleHarnessRoutes } from './harness-routes.js';
 import { createProviderFromSlot } from './provider-factory.js';
 import { compareSemverLike } from './gateway-wiring.js';
 import { BUILTIN_MCP_CATALOG, BUILTIN_PLUGIN_CATALOG, buildMcpServerConfigFromCatalog, getMcpCatalogEntry, getPluginCatalogEntry, validateMcpCatalogEnv } from './runtime-catalogs.js';
 import { routePaths } from './route-paths.js';
+import { isDebounceMerged } from './runtime-support.js';
 import { isPrometheusMetricsEnabled, renderPrometheusMetrics } from './otel.js';
-import { handleWebSocketUpgrade } from './websocket.js';
+import { acceptNodeUpgrade, handleWebSocketUpgrade, isNodeUpgrade } from './websocket.js';
+import { createChatStreamResponse, createEventStreamResponse, ToolFrameCorrelator } from './realtime-sse.js';
+import { normalizeSubscribeFilter, parseSeq } from '@crowclaw/shared/kernel';
 
 const BLOCKED_CONFIG_MUTATIONS = new Set([
   'apiKey',
@@ -166,6 +186,13 @@ export function sanitizeConfigMutation(body: Record<string, unknown>): string | 
   return null;
 }
 
+/**
+ * Read-only routes an unauthenticated *local operator* may call while a
+ * dashboard token is configured. "Local" means loopback bind AND loopback
+ * peer AND no proxy headers (see auth/network.ts); a loopback bind alone is
+ * not enough because `tailscale serve` or a reverse proxy makes every remote
+ * caller arrive from 127.0.0.1.
+ */
 export function isLocalOperatorBypassRoute(pathname: string, method: string): boolean {
   if (method !== 'GET') return false;
   if (pathname === '/api/config/snapshot' || pathname === '/api/config/schema') return true;
@@ -178,46 +205,19 @@ export function isLocalOperatorBypassRoute(pathname: string, method: string): bo
     || pathname.startsWith('/api/toolset/');
 }
 
+// v0.10.0: code-bridge routes pull in @crowclaw/sandbox-executor and the
+// child-process plumbing (~30 ms of startup); load them on the first
+// /api/code, /api/node/exec or /api/python/exec request.
+let bridgeRoutesModule: Promise<typeof import('./bridge-routes.js')> | undefined;
+function loadBridgeRoutes(): Promise<typeof import('./bridge-routes.js')> {
+  return (bridgeRoutesModule ??= import('./bridge-routes.js'));
+}
+
+function isCodeBridgePath(pathname: string): boolean {
+  return pathname.startsWith('/api/code/') || pathname === routePaths.code.nodeExec || pathname === routePaths.code.pythonExec;
+}
+
 export type CidrMatcher = (ip: string) => boolean;
-
-function ipv4ToInt(ip: string): number | null {
-  const parts = ip.split('.');
-  if (parts.length !== 4) return null;
-  let out = 0;
-  for (const part of parts) {
-    const n = Number(part);
-    if (!Number.isInteger(n) || n < 0 || n > 255) return null;
-    out = (out << 8) | n;
-  }
-  return out >>> 0;
-}
-
-function ipv6ToBigInt(ip: string): bigint | null {
-  const dotIdx = ip.lastIndexOf('.');
-  let normalized = ip;
-  if (dotIdx !== -1) {
-    const v4Start = ip.lastIndexOf(':', dotIdx);
-    if (v4Start === -1) return null;
-    const v4 = ipv4ToInt(ip.slice(v4Start + 1));
-    if (v4 === null) return null;
-    normalized = `${ip.slice(0, v4Start + 1)}${(v4 >>> 16).toString(16)}:${(v4 & 0xffff).toString(16)}`;
-  }
-  const parts = normalized.split('::');
-  if (parts.length > 2) return null;
-  const leading = parts[0] ? parts[0].split(':') : [];
-  const trailing = parts[1] ? parts[1].split(':') : [];
-  const fill = 8 - leading.length - trailing.length;
-  if (fill < 0) return null;
-  const groups = [...leading, ...Array(fill).fill('0'), ...trailing];
-  if (groups.length !== 8) return null;
-  let out = 0n;
-  for (const g of groups) {
-    const n = parseInt(g || '0', 16);
-    if (Number.isNaN(n) || n < 0 || n > 0xffff) return null;
-    out = (out << 16n) | BigInt(n);
-  }
-  return out;
-}
 
 export function parseCidrMatcher(entry: string): CidrMatcher | null {
   const [addr, bitsRaw] = entry.split('/');
@@ -393,50 +393,9 @@ export function generateNonce(): string {
   return randomBytes(16).toString('base64');
 }
 
-export function injectScriptNonce(html: string, nonce: string): string {
-  const out: string[] = [];
-  let i = 0;
-  while (i < html.length) {
-    const next = html.indexOf('<script', i);
-    if (next === -1) {
-      out.push(html.slice(i));
-      break;
-    }
-    out.push(html.slice(i, next));
-    const afterScript = next + '<script'.length;
-    const nextChar = html[afterScript];
-    if (nextChar !== ' ' && nextChar !== '>' && nextChar !== '\t' && nextChar !== '\n' && nextChar !== '/') {
-      out.push(html.slice(next, afterScript));
-      i = afterScript;
-      continue;
-    }
-    const tagEnd = html.indexOf('>', afterScript);
-    if (tagEnd === -1) {
-      out.push(html.slice(next));
-      break;
-    }
-    const attrs = html.slice(afterScript, tagEnd);
-    if (/\bsrc\s*=/.test(attrs)) {
-      out.push(html.slice(next, tagEnd + 1));
-    } else {
-      out.push(`<script nonce="${nonce}"${attrs}>`);
-    }
-    i = tagEnd + 1;
-  }
-  return out.join('');
-}
-
-export function dashboardCSP(nonce: string): string {
-  return [
-    `default-src 'self'`,
-    `script-src 'nonce-${nonce}' https://cdnjs.cloudflare.com`,
-    `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com`,
-    `style-src-elem 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com`,
-    `font-src 'self' data: https://fonts.gstatic.com`,
-    `img-src 'self' data:`,
-    `connect-src 'self' ws: wss:`,
-  ].join('; ');
-}
+// v0.10.0: the dashboard CSP pins sha256 hashes of the inline scripts instead
+// of a per-request nonce; see ./dashboard-asset.ts.
+export { dashboardCSP } from './dashboard-asset.js';
 
 const DANGEROUS_ROUTES = [
   '/api/terminal/',
@@ -444,7 +403,6 @@ const DANGEROUS_ROUTES = [
   '/api/workspace/patchLines', '/api/workspace/patchText',
   '/api/workspace/patch', '/api/workspace/patch-text',
   '/api/scheduler/start', '/api/scheduler/stop',
-  '/api/mcp/connect', '/api/mcp/disconnect',
   '/api/mcp/servers',
   '/api/plugins/install', '/api/plugins/configure', '/api/plugins/uninstall',
   '/api/providers/config',
@@ -453,6 +411,7 @@ const DANGEROUS_ROUTES = [
   '/api/config/validate',
   '/api/config/diff',
   '/api/config/remote-access',
+  '/api/harness',
   '/api/security/policy',
   '/api/gateway/pairing/approve',
   '/api/gateway/telegram/webhook',
@@ -470,6 +429,8 @@ export function isLocalDashConfigRoute(pathname: string): boolean {
     || pathname === '/api/config/validate'
     || pathname === '/api/config/diff'
     || pathname === '/api/config/remote-access'
+    || pathname === '/api/harness'
+    || pathname.startsWith('/api/harness/')
   );
 }
 
@@ -485,7 +446,7 @@ export function getRouteCapture(match: RegExpMatchArray | null, index: number): 
 }
 
 export function isLocalhostAddress(hostname: string): boolean {
-  return hostname === '127.0.0.1' || hostname === '::1' || hostname === 'localhost';
+  return isLoopbackHostname(hostname);
 }
 
 export function parseCookieToken(cookieHeader: string | null): string | null {
@@ -530,9 +491,9 @@ export function parseUsdCap(value: string | undefined): number | null {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
+/** Byte-length-safe constant-time compare (never throws on multibyte input). */
 export function timingSafeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  return cryptoTimingSafeEqual(Buffer.from(a), Buffer.from(b));
+  return constantTimeEqual(a, b);
 }
 
 export function verifyTelegramWebhookSecret(request: Request, secret: string): boolean {
@@ -594,10 +555,6 @@ export function verifyWebhookBearerSecret(request: Request, secret: string): boo
   }
   const customSecret = request.headers.get('x-webhook-secret');
   return customSecret ? timingSafeEqual(customSecret, secret) : false;
-}
-
-function parseGatewayCallerScope(value: string | null): GatewayCallerScope | null {
-  return value === 'pairing' || value === 'operator' || value === 'owner' ? value : null;
 }
 
 function rejectTokenScopeMutation(callerScope: GatewayCallerScope, targetScope: GatewayCallerScope): Response | null {
@@ -708,7 +665,17 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
   let publicUrl = ctx.publicUrl;
   let releaseCheckCache = ctx.releaseCheckCache;
 
-  return async function handleRuntimeRequest(request: Request): Promise<Response> {
+  const auth = ctx.auth ?? createAuthService({
+    getDashboardToken: () => ctx.dashboardToken(),
+    getPublicUrl: () => configStore?.getPublicUrl?.() || publicUrl,
+    log,
+  });
+
+  // Sliding session refresh: the auth layer may queue a re-signed cookie
+  // while resolving identity; attach it to whatever response the route builds.
+  return async (request: Request): Promise<Response> => auth.decorateResponse(request, await handleRuntimeRequest(request));
+
+  async function handleRuntimeRequest(request: Request): Promise<Response> {
     const dashboardTokenReady = ctx.dashboardTokenReady();
     const provider = ctx.provider();
     const contextEngineResult = ctx.contextEngineResult();
@@ -753,15 +720,16 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
         return remoteAddr;
       };
 
+      // Identity for this request; resolved below for /api/* and /ws.
+      let resolvedAuth: { identity: any; via: any; session?: any } = { identity: null, via: null };
+
       const getChatRateLimitKey = (req: Request): string => {
-        const authHeader = req.headers.get('authorization');
-        const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
-        if (dashToken && bearerToken !== null && timingSafeEqual(bearerToken, dashToken)) {
+        const identity = resolvedAuth.identity;
+        if (identity?.provider === 'token' && dashToken) {
           return `chat:token:${hashRateLimitSubject(dashToken)}`;
         }
-        const cookieToken = parseCookieToken(req.headers.get('cookie'));
-        if (dashToken && cookieToken !== null && timingSafeEqual(cookieToken, getDerivedCookieToken(dashToken))) {
-          return `chat:token:${hashRateLimitSubject(dashToken)}`;
+        if (identity && identity.provider !== 'local') {
+          return `chat:user:${hashRateLimitSubject(`${identity.provider}:${identity.subject}`)}`;
         }
         return `chat:ip:${getClientIp(req)}`;
       };
@@ -778,7 +746,21 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           { status: 429, headers: { 'Retry-After': '60' } },
         );
       };
-      let gatewayCallerScope: GatewayCallerScope = 'owner';
+      let gatewayCallerScope: GatewayCallerScope = 'pairing';
+
+      // The embedded MCP server is constructed with a per-process owner
+      // capability (see index.ts). Owners -- by whatever method they
+      // authenticated, and not narrowed by x-crowclaw-caller-scope -- get it
+      // injected; everyone else is a non-owner MCP client. This keeps MCP
+      // owner gating in step with dashboard-token rotation and SSO identities.
+      const embeddedMcpCallerToken = (req: Request): string | undefined => {
+        const capability = ctx.embeddedMcpOwnerCapability;
+        if (!capability) {
+          const header = req.headers.get('authorization');
+          return header?.startsWith('Bearer ') ? header.slice(7) : undefined;
+        }
+        return resolvedAuth.identity && gatewayCallerScope === 'owner' ? capability : undefined;
+      };
 
       const enforceWebhookRateLimit = (platform: string, message: NormalizedInboundMessage, req: Request): Response | null => {
         const limit = parsePositiveIntEnv(runtimeEnv.CROWCLAW_WEBHOOK_RATE_LIMIT, 10);
@@ -866,113 +848,97 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
         }
       }
 
-      // Auth verification endpoint
-      if (request.method === 'POST' && url.pathname === '/api/auth/verify') {
-        if (!dashToken) {
-          if (isLocalhost) {
-            return Response.json({ ok: true, bypass: true });
-          }
-          return Response.json({ error: 'CROWCLAW_DASHBOARD_TOKEN is required when binding to non-localhost' }, { status: 500 });
+      // SSO endpoints are unauthenticated and make outbound IdP requests.
+      if (request.method === 'GET' && (url.pathname === '/api/auth/sso/start' || url.pathname === '/api/auth/sso/callback')) {
+        const clientIp = getClientIp(request);
+        if (!authRateLimiter.check(`sso:${clientIp}`, 20, 60_000) || !authRateLimiter.check('__global_sso__', 120, 60_000)) {
+          log.warn('SSO rate limit exceeded', { component: 'security', clientIp, path: url.pathname });
+          return new Response(null, { status: 302, headers: { location: '/?auth_error=rate_limited', 'cache-control': 'no-store' } });
         }
-        // #128: defensive read — caps the body even when Content-Length is
-        // absent or lying (chunked transfers). This is the unauthenticated
-        // surface, so it is the highest-value site to harden beyond the
-        // header precheck above.
-        const parsed = await readJsonWithSizeCap<{ token?: string }>(request);
-        if (!parsed.ok) return parsed.response;
-        const body = parsed.value;
-        if (dashToken && timingSafeEqual(body.token ?? '', dashToken)) {
-          const cookieValue = getDerivedCookieToken(dashToken);
-          const secureSuffix = isLocalhost ? '' : '; Secure';
-          const headers = new Headers({ 'content-type': 'application/json' });
-          headers.set('Set-Cookie', `crowclaw_auth=${cookieValue}; HttpOnly; SameSite=Strict; Path=/${secureSuffix}`);
-          return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
-        }
-        return Response.json({ ok: false });
       }
 
-      // Auth logout endpoint — clears the HttpOnly cookie. We can't clear
-      // an HttpOnly cookie from JS, so the client calls this to sign out.
-      if (request.method === 'POST' && url.pathname === '/api/auth/logout') {
-        const secureSuffix = isLocalhost ? '' : '; Secure';
-        const headers = new Headers({ 'content-type': 'application/json' });
-        headers.set(
-          'Set-Cookie',
-          `crowclaw_auth=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureSuffix}`,
-        );
-        return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
+      // Who is calling: bind + socket peer + proxy headers decide whether the
+      // caller is the local operator; credentials decide everything else.
+      const isTrustedProxyPeer = (peer: string): boolean => {
+        if (!(configStore.getTrustProxy() || options.trustProxy)) return false;
+        return !trustedProxyMatchers || trustedProxyMatchers.some((m) => m(peer));
+      };
+      const net = auth.analyze(request, url, { bindHostname, isTrustedProxy: isTrustedProxyPeer });
+      if (url.pathname.startsWith('/api/') || url.pathname === '/ws') {
+        resolvedAuth = await auth.resolve(request, net);
       }
+      const requestIdentity = resolvedAuth.identity;
 
-      // Auth check endpoint (cookie-based, does not leak token)
-      if (request.method === 'GET' && url.pathname === '/api/auth/check') {
-        const cookieAuth = parseCookieToken(request.headers.get('cookie'));
-        const headerAuth = request.headers.get('authorization')?.startsWith('Bearer ')
-          ? request.headers.get('authorization')!.slice(7) : null;
-        if (!dashToken) {
-          return Response.json({ authenticated: isLocalhost });
-        }
-        const derivedCookie = getDerivedCookieToken(dashToken);
-        return Response.json({ authenticated: (cookieAuth !== null && timingSafeEqual(cookieAuth, derivedCookie)) || (headerAuth !== null && timingSafeEqual(headerAuth, dashToken)) });
-      }
+      // /api/auth/* (verify, logout, check, me, sso/start, sso/callback)
+      const authRouteResponse = await auth.handleAuthRoute(request, url, {
+        net,
+        readJson: (req: Request) => readJsonWithSizeCap(req),
+      });
+      if (authRouteResponse) return authRouteResponse;
 
       // Auth middleware for /api/* routes
-      if (
-        url.pathname.startsWith('/api/')
-        && url.pathname !== '/api/auth/verify'
-        && url.pathname !== '/api/auth/check'
-        && url.pathname !== '/api/auth/logout'
-      ) {
-        const authHeader = request.headers.get('authorization');
-        const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
-        const cookieToken = parseCookieToken(request.headers.get('cookie'));
-        const derivedCookie = getDerivedCookieToken(dashToken);
-        const tokenMatch = dashToken ? ((bearerToken !== null && timingSafeEqual(bearerToken, dashToken)) || (cookieToken !== null && timingSafeEqual(cookieToken, derivedCookie))) : false;
-        gatewayCallerScope = tokenMatch
-          ? 'owner'
-          : (parseGatewayCallerScope(request.headers.get('x-crowclaw-caller-scope')) ?? 'owner');
-
-        // Dangerous routes require auth, regardless of localhost — UNLESS we're
-        // in dev mode (no dashToken) AND the route is a dashboard-config
-        // read/write that the UI needs to bootstrap (config fetches,
-        // provider-config display). Execution routes (terminal exec, workspace
-        // mutations, MCP server CRUD, scheduler start/stop) stay locked even
-        // on localhost so a misconfigured dashboard token doesn't open a
-        // remote-code-execution surface for a malicious browser tab on the
-        // same host.
-        // See `tests/security-critical.test.ts` for the binding contract.
-        if (isDangerousRoute(url.pathname)) {
+      if (url.pathname.startsWith('/api/')) {
+        const dangerous = isDangerousRoute(url.pathname);
+        if (!requestIdentity) {
           if (!dashToken) {
-            // Dev-mode (no token) carve-out on localhost — see comment block
-            // above isLocalDashConfigRoute for rationale.
-            //   1) GET on any dangerous route is read-only (listings, status,
-            //      configuration display) — the dashboard fetches many of
-            //      these on init and would otherwise 401-storm.
-            //   2) The explicit dashboard-config endpoints (read+write) for
-            //      the setup wizard.
-            //   3) The historic gateway-mutation carve-out.
-            // POST/PUT/PATCH/DELETE on execution routes (terminal exec,
-            // workspace mutate, MCP CRUD, scheduler control) stay locked.
-            const isReadOnly = request.method === 'GET' || request.method === 'HEAD';
-            const localDashOk = isLocalhost && (isReadOnly || isLocalDashConfigRoute(url.pathname));
-            if (!isGatewayMutationRoute(url.pathname) && !localDashOk) {
-              return Response.json({ error: 'CROWCLAW_DASHBOARD_TOKEN must be set to access dangerous routes' }, { status: 401 });
-            }
-          } else if (!tokenMatch) {
+            // Loopback bind without a token, but the caller is not local
+            // (proxied, non-loopback peer, or a foreign Host header).
+            return Response.json(
+              { error: 'CROWCLAW_DASHBOARD_TOKEN is required for non-local access' },
+              { status: 401 },
+            );
+          }
+          // Localhost keeps a narrow read-only operator bypass for selected routes.
+          if (dangerous || !net.local || !isLocalOperatorBypassRoute(url.pathname, request.method)) {
             return Response.json({ error: 'Unauthorized' }, { status: 401 });
           }
-        } else if (dashToken && !tokenMatch && (!isLocalhost || !isLocalOperatorBypassRoute(url.pathname, request.method))) {
-          // Non-dangerous routes: require auth by default when a token is configured.
-          // Localhost keeps a narrow operator/test bypass only for selected routes.
-          return Response.json({ error: 'Unauthorized' }, { status: 401 });
+          gatewayCallerScope = 'pairing';
+        } else {
+          const csrf = checkCsrf(request, url.pathname, resolvedAuth.via, net, auth.env().CROWCLAW_ALLOWED_ORIGINS);
+          if (!csrf.ok) {
+            log.warn('CSRF check rejected request', { component: 'security', path: url.pathname, reason: csrf.reason, via: resolvedAuth.via });
+            return Response.json({ error: 'CSRF check failed', code: 'CSRF_REJECTED', reason: csrf.reason }, { status: 403 });
+          }
+          // Dangerous routes stay locked for the tokenless local operator except
+          // for the dashboard bootstrap carve-out: read-only GETs, the setup
+          // wizard config endpoints, and the historic gateway-mutation routes.
+          // Execution routes (terminal exec, workspace mutate, MCP CRUD,
+          // scheduler control) need a real credential even on localhost so a
+          // malicious tab on the same host cannot reach them.
+          // See `tests/security-critical.test.ts` for the binding contract.
+          if (dangerous && requestIdentity.provider === 'local') {
+            const isReadOnly = request.method === 'GET' || request.method === 'HEAD';
+            if (!isGatewayMutationRoute(url.pathname) && !isReadOnly && !isLocalDashConfigRoute(url.pathname)) {
+              return Response.json({ error: 'CROWCLAW_DASHBOARD_TOKEN must be set to access dangerous routes' }, { status: 401 });
+            }
+          }
+          const roleDecision = authorizeRole(requestIdentity, url.pathname, request.method, dangerous);
+          if (!roleDecision.ok) {
+            return Response.json({ error: roleDecision.error }, { status: roleDecision.status });
+          }
+          // The self-asserted scope header can only narrow the identity's scope.
+          gatewayCallerScope = narrowCallerScope(
+            callerScopeForIdentity(requestIdentity),
+            parseCallerScopeHeader(request.headers.get('x-crowclaw-caller-scope')),
+          );
         }
       }
 
-      // General rate limiting for /api/* routes: 100 requests per minute per IP
+      // General /api/* rate limit. Anonymous callers are keyed by IP
+      // (CROWCLAW_API_RATE_LIMIT, default 100/min). An authenticated operator
+      // is keyed by identity with a larger budget
+      // (CROWCLAW_API_RATE_LIMIT_AUTHENTICATED, default 600/min): one dashboard
+      // load fans out to ~30 reads, so the anonymous budget would throttle a
+      // few refreshes.
       if (url.pathname.startsWith('/api/')) {
-        const clientIp = getClientIp(request);
-        if (!rateLimiter.check(clientIp, 100, 60_000)) {
+        const identity = resolvedAuth.identity;
+        const limit = identity
+          ? parsePositiveIntEnv(runtimeEnv.CROWCLAW_API_RATE_LIMIT_AUTHENTICATED, 600)
+          : parsePositiveIntEnv(runtimeEnv.CROWCLAW_API_RATE_LIMIT, 100);
+        const key = identity ? `id:${identity.provider}:${identity.subject}` : `ip:${getClientIp(request)}`;
+        if (!rateLimiter.check(key, limit, 60_000)) {
           return Response.json(
-            { error: 'Too many requests. Limit: 100 per minute.' },
+            { error: `Too many requests. Limit: ${limit} per minute.`, code: 'RATE_LIMITED', limit, windowMs: 60_000 },
             { status: 429, headers: { 'Retry-After': '60' } }
           );
         }
@@ -1106,17 +1072,8 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
       // Dashboard — serve web UI at root and /dashboard
       if (request.method === 'GET' && (url.pathname === '/' || url.pathname === '/dashboard')) {
         const { DASHBOARD_HTML } = await import('@crowclaw/web');
-        const nonce = generateNonce();
-        // Inject nonce via a tag-aware walker (not regex — see comment on
-        // injectScriptNonce for the edge cases it handles).
-        const nonceHtml = injectScriptNonce(DASHBOARD_HTML, nonce);
-        return new Response(nonceHtml, {
-          headers: {
-            'content-type': 'text/html; charset=utf-8',
-            'Content-Security-Policy': dashboardCSP(nonce),
-            ...SECURITY_HEADERS_BASE,
-          },
-        });
+        // Static body: hash-based CSP, strong ETag, cached br/gzip variants.
+        return serveDashboardHtml(request, DASHBOARD_HTML, SECURITY_HEADERS_BASE);
       }
 
       // Static assets from docs/ (logo, etc.)
@@ -2081,6 +2038,12 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
         }
       }
 
+      // --- Harness document API (delegated; see harness-routes.ts) ---
+      const harnessResponse = await handleHarnessRoutes(request, url, createHarnessDeps({
+        configStore, skillRegistry, tools, toolsetPresets, provider: ctx.provider,
+      }));
+      if (harnessResponse) return harnessResponse;
+
       // --- Config Presets API ---
 
       if (request.method === 'GET' && url.pathname === routePaths.configPresets.list) {
@@ -2121,16 +2084,41 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
               skillRegistry.toggleSkill(skill.manifest.name, shouldEnable);
             }
           }
-          // Apply the preset: connect MCP servers
+          // Apply the preset: individual tools are always available while the
+          // preset is active (agent-bootstrap adds them on top of the toolset),
+          // so clear any per-tool disable flag that would hide them.
+          if (preset.tools) {
+            for (const toolName of preset.tools) {
+              if (configStore.isToolDisabled(toolName)) configStore.setToolDisabled(toolName, false);
+            }
+          }
+          // Apply the preset: connect MCP servers (servers disabled in the
+          // harness are skipped).
+          const disabledMcp = new Set(configStore.getHarnessSettings().disabledMcpServers ?? []);
           if (preset.mcpServers) {
             for (const serverName of preset.mcpServers) {
+              if (disabledMcp.has(serverName)) continue;
               configStore.setMcpConnection(serverName, {
                 presetName: serverName,
                 status: 'connecting',
               });
             }
           }
-          return Response.json({ ok: true, active: body.name, preset });
+          // preset.model and preset.systemPromptAppend are read from the active
+          // preset on every agent run (agent-bootstrap), so nothing else to copy.
+          return Response.json({
+            ok: true,
+            active: body.name,
+            preset,
+            applied: {
+              toolset: preset.toolset ?? null,
+              skills: preset.skills ?? null,
+              mcpServers: (preset.mcpServers ?? []).filter((name) => !disabledMcp.has(name)),
+              tools: preset.tools ?? [],
+              model: preset.model ?? null,
+              systemPromptAppend: !!preset.systemPromptAppend,
+            },
+          });
         } catch (err: unknown) {
           const msg = err instanceof Error ? err.message : String(err);
           return Response.json({ ok: false, error: msg }, { status: 400 });
@@ -2286,77 +2274,26 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
       }
 
       if (request.method === 'GET' && url.pathname === '/api/events') {
-        const encoder = new TextEncoder();
-        let entry: SseSubscriber | null = null;
-        const stream = new ReadableStream<Uint8Array>({
-          start(controller) {
-            const sendFrame = (frame: string): void => {
-              try {
-                controller.enqueue(encoder.encode(frame));
-              } catch { /* stream closed */ }
-            };
-
-            sendFrame(formatSseFrame('status', { type: 'connected', timestamp: new Date().toISOString() }));
-
-            // #49: pre-format the SSE frame once at emit time. Previously each
-            //      subscriber re-stringified the same payload on every event,
-            //      so M events × N subscribers = N×M stringifies. Now the
-            //      EventBus listener formats once and every subscriber's
-            //      controller enqueues the same string.
-            const unsubscribe = eventBus.subscribe((event) => {
-              const frame = formatSseFrame(event.type, { ...event.data, timestamp: event.timestamp });
-              sendFrame(frame);
-            });
-
-            const heartbeat = setInterval(() => {
-              sendFrame(formatSseFrame('heartbeat', {
-                timestamp: new Date().toISOString(),
-                sessions: (store as unknown as { size?: number }).size ?? 0,
-                subscribers: eventBus.subscriberCount,
-              }));
-            }, 15000);
-
-            // #41: register with the runtime-wide subscriber set so
-            //      shutdown() can flush every controller and clear every
-            //      heartbeat in one pass.
-            entry = { controller, heartbeat, unsubscribe };
-            sseSubscribers.add(entry);
-
-            const cleanup = (): void => {
-              if (!entry) return;
-              sseSubscribers.delete(entry);
-              entry.unsubscribe();
-              clearInterval(entry.heartbeat);
-              try { entry.controller.close(); } catch { /* already closed */ }
-              entry = null;
-            };
-
-            // request.signal fires for fetch-style abort; the underlying
-            // Node IncomingMessage 'close' event fires when the TCP socket
-            // disconnects — wire both so we don't leak entries when the
-            // browser tab closes without the abort signal propagating.
-            request.signal?.addEventListener('abort', cleanup);
-            const reqAny = request as unknown as { on?: (ev: string, cb: () => void) => void };
-            if (typeof reqAny.on === 'function') {
-              try { reqAny.on('close', cleanup); } catch { /* not a Node-style emitter */ }
-            }
-          },
-          cancel() {
-            // ReadableStream cancel — fires when the consumer detaches.
-            if (!entry) return;
-            sseSubscribers.delete(entry);
-            entry.unsubscribe();
-            clearInterval(entry.heartbeat);
-            entry = null;
-          }
-        });
-
-        return new Response(stream, {
-          headers: {
-            'content-type': 'text/event-stream',
-            'cache-control': 'no-cache',
-            'connection': 'keep-alive',
-          },
+        // Realtime protocol v1 over SSE (docs/realtime-protocol.md). `?v=1`
+        // switches to unnamed envelope frames so `EventSource.onmessage`
+        // receives every event; the default keeps named `event: <type>`
+        // frames for existing consumers. Both resume from Last-Event-ID
+        // (sent automatically by EventSource on reconnect) or `?since=`.
+        const topicsParam = url.searchParams.get('topics');
+        return createEventStreamResponse({
+          eventBus,
+          request,
+          mode: url.searchParams.get('v') === '1' ? 'envelope' : 'named',
+          since: parseSeq(request.headers.get('last-event-id')) ?? parseSeq(url.searchParams.get('since')),
+          filter: normalizeSubscribeFilter({
+            types: topicsParam ? topicsParam.split(',') : undefined,
+            sessionId: url.searchParams.get('sessionId') ?? undefined,
+          }),
+          registry: sseSubscribers,
+          stats: () => ({
+            sessions: (store as unknown as { size?: number }).size ?? 0,
+            subscribers: wsManager.connectionCount + sseSubscribers.size,
+          }),
         });
       }
 
@@ -2671,6 +2608,10 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           const debouncedText = await gatewayDebouncer.debounce(
             message.platform, message.userId ?? 'unknown', message.channelId ?? 'unknown', message.text
           );
+          if (isDebounceMerged(debouncedText)) {
+            // Folded into a newer message's window; that request runs the agent once.
+            return Response.json({ ok: true, merged: true, sessionId });
+          }
           const result = await runConfiguredAgent({
             sessionId,
             userMessage: debouncedText,
@@ -2750,6 +2691,10 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           const debouncedDiscordText = await gatewayDebouncer.debounce(
             'discord', dispatch.payload.userId ?? 'unknown', dispatch.payload.workspaceId ?? 'unknown', dispatch.payload.userMessage
           );
+          if (isDebounceMerged(debouncedDiscordText)) {
+            // Folded into a newer message's window; that request runs the agent once.
+            return Response.json({ ok: true, merged: true, sessionId: dispatch.sessionId });
+          }
           const result = await runConfiguredAgent({
             sessionId: dispatch.sessionId,
             userMessage: debouncedDiscordText,
@@ -2800,6 +2745,11 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           const debouncedTelegramText = await gatewayDebouncer.debounce(
             'telegram', dispatch.payload.userId ?? 'unknown', dispatch.payload.workspaceId ?? chatId, dispatch.payload.userMessage
           );
+          if (isDebounceMerged(debouncedTelegramText)) {
+            // Folded into a newer message's window; that request runs the agent once.
+            typing?.stop();
+            return Response.json({ ok: true, merged: true, sessionId: dispatch.sessionId });
+          }
           const result = await runConfiguredAgent({
             sessionId: dispatch.sessionId,
             userMessage: debouncedTelegramText,
@@ -2809,9 +2759,17 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           });
           typing?.stop();
           await memoryService.captureSessionSummary(dispatch.sessionId, result.session.messages);
-          // Send the agent response back to the Telegram chat
+          // Reply through the shared delivery helper (activity log + gateway
+          // events) with the platform retry policy, like GatewayRunner does,
+          // instead of a single fire-and-forget send.
           if (telegramToken && chatId && result.finalResponse) {
-            await sendTelegramMessage(telegramToken, chatId, result.finalResponse, { parseMode: 'Markdown' });
+            const delivery = await executeWithRetry(
+              () => deliverToGateway({ platform: 'telegram', config: { token: telegramToken, chatId } }, result.finalResponse),
+              buildGatewayRetryPolicy('telegram'),
+            );
+            if (!delivery.ok) {
+              log.warn('Telegram webhook reply delivery failed', { component: 'gateway', attempts: delivery.attempts, error: delivery.lastError });
+            }
           }
           return Response.json(result);
         } catch (err: unknown) {
@@ -2873,6 +2831,10 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           const debouncedSlackText = await gatewayDebouncer.debounce(
             'slack', dispatch.payload.userId ?? 'unknown', dispatch.payload.workspaceId ?? 'unknown', dispatch.payload.userMessage
           );
+          if (isDebounceMerged(debouncedSlackText)) {
+            // Folded into a newer message's window; that request runs the agent once.
+            return Response.json({ ok: true, merged: true, sessionId: dispatch.sessionId });
+          }
           const result = await runConfiguredAgent({
             sessionId: dispatch.sessionId,
             userMessage: debouncedSlackText,
@@ -2920,6 +2882,10 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           const debouncedWhatsAppText = await gatewayDebouncer.debounce(
             'whatsapp', dispatch.payload.userId ?? 'unknown', dispatch.payload.workspaceId ?? 'unknown', dispatch.payload.userMessage
           );
+          if (isDebounceMerged(debouncedWhatsAppText)) {
+            // Folded into a newer message's window; that request runs the agent once.
+            return Response.json({ ok: true, merged: true, sessionId: dispatch.sessionId });
+          }
           const result = await runConfiguredAgent({
             sessionId: dispatch.sessionId,
             userMessage: debouncedWhatsAppText,
@@ -2967,6 +2933,10 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           const debouncedSignalText = await gatewayDebouncer.debounce(
             'signal', dispatch.payload.userId ?? 'unknown', dispatch.payload.workspaceId ?? 'unknown', dispatch.payload.userMessage
           );
+          if (isDebounceMerged(debouncedSignalText)) {
+            // Folded into a newer message's window; that request runs the agent once.
+            return Response.json({ ok: true, merged: true, sessionId: dispatch.sessionId });
+          }
           const result = await runConfiguredAgent({
             sessionId: dispatch.sessionId,
             userMessage: debouncedSignalText,
@@ -3014,6 +2984,10 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           const debouncedEmailText = await gatewayDebouncer.debounce(
             'email', dispatch.payload.userId ?? 'unknown', dispatch.payload.workspaceId ?? 'unknown', dispatch.payload.userMessage
           );
+          if (isDebounceMerged(debouncedEmailText)) {
+            // Folded into a newer message's window; that request runs the agent once.
+            return Response.json({ ok: true, merged: true, sessionId: dispatch.sessionId });
+          }
           const result = await runConfiguredAgent({
             sessionId: dispatch.sessionId,
             userMessage: debouncedEmailText,
@@ -3061,6 +3035,10 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           const debouncedMatrixText = await gatewayDebouncer.debounce(
             'matrix', dispatch.payload.userId ?? 'unknown', dispatch.payload.workspaceId ?? 'unknown', dispatch.payload.userMessage
           );
+          if (isDebounceMerged(debouncedMatrixText)) {
+            // Folded into a newer message's window; that request runs the agent once.
+            return Response.json({ ok: true, merged: true, sessionId: dispatch.sessionId });
+          }
           const result = await runConfiguredAgent({
             sessionId: dispatch.sessionId,
             userMessage: debouncedMatrixText,
@@ -3108,6 +3086,10 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           const debouncedSmsText = await gatewayDebouncer.debounce(
             'sms', dispatch.payload.userId ?? 'unknown', dispatch.payload.workspaceId ?? 'unknown', dispatch.payload.userMessage
           );
+          if (isDebounceMerged(debouncedSmsText)) {
+            // Folded into a newer message's window; that request runs the agent once.
+            return Response.json({ ok: true, merged: true, sessionId: dispatch.sessionId });
+          }
           const result = await runConfiguredAgent({
             sessionId: dispatch.sessionId,
             userMessage: debouncedSmsText,
@@ -3296,14 +3278,21 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
         }));
       }
 
-      const codeBridgeResponse = await handleCodeBridgeRoutes(request, url, {
-        agentId: options.agentId,
-        codeBridgeSessions,
-        bridgeProcesses,
-        tools
-      });
-      if (codeBridgeResponse) {
-        return codeBridgeResponse;
+      if (isCodeBridgePath(url.pathname)) {
+        const { handleCodeBridgeRoutes } = await loadBridgeRoutes();
+        const codeBridgeResponse = await handleCodeBridgeRoutes(request, url, {
+          agentId: options.agentId,
+          codeBridgeSessions,
+          bridgeProcesses,
+          tools
+        } satisfies HandleCodeBridgeRoutesOptions);
+        if (codeBridgeResponse) {
+          return codeBridgeResponse;
+        }
+      } else {
+        // handleCodeBridgeRoutes used to run (and prune) on every request
+        // that reached this point; keep the pruning without loading it.
+        pruneStaleBridgeSessions(codeBridgeSessions);
       }
 
       if (request.method === 'GET' && url.pathname === '/api/browser/session') {
@@ -3708,23 +3697,23 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
       }
 
       if (request.method === 'GET' && url.pathname === routePaths.mcp.serverTools) {
-        // #154: filter ownerOnly tools out of the unauthenticated listing.
-        const auth = request.headers.get('authorization');
-        const callerToken = auth?.startsWith('Bearer ') ? auth.slice(7) : undefined;
+        // #154: filter ownerOnly tools out of the non-owner listing.
+        const callerToken = embeddedMcpCallerToken(request);
         return Response.json({
           server: {
             name: options.agentId ?? 'crowclaw-mcp-server',
             version,
           },
-          tools: embeddedMcpServer.getVisibleTools(callerToken)
+          // Lazily-created embedded server (v0.10.0): the facade is async.
+          tools: await embeddedMcpServer.getVisibleTools(callerToken)
         });
       }
 
       if (request.method === 'POST' && url.pathname === routePaths.mcp.serverRequest) {
-        // #152: extract bearer token and inject into _meta so the MCP server
-        // can enforce ownerOnly gating (without this every caller was owner).
-        const auth = request.headers.get('authorization');
-        const callerToken = auth?.startsWith('Bearer ') ? auth.slice(7) : undefined;
+        // #152: the MCP server enforces ownerOnly gating on `_meta.token`.
+        // Derive it from the resolved identity and never trust a
+        // client-supplied `_meta.token`.
+        const callerToken = embeddedMcpCallerToken(request);
         const body = (await request.json()) as {
           jsonrpc: '2.0';
           id: number | string;
@@ -3732,9 +3721,8 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           params?: Record<string, unknown>;
           _meta?: { token?: string; [key: string]: unknown };
         };
-        if (callerToken) {
-          body._meta = { ...(body._meta ?? {}), token: callerToken };
-        }
+        const { token: _clientToken, ...restMeta } = body._meta ?? {};
+        body._meta = callerToken ? { ...restMeta, token: callerToken } : restMeta;
         return Response.json(await embeddedMcpServer.handleRequest(body));
       }
 
@@ -4434,8 +4422,11 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           void forkBody.enabledToolsets;
           await store.put(child);
           // Emit a lifecycle event so the dashboard can refresh the session list.
+          // Keyed on the parent so the parent's open timeline gets the marker;
+          // the child id travels as `newSessionId`.
           eventBus.emit('session:forked', {
-            sessionId: child.sessionId,
+            sessionId: session.sessionId,
+            newSessionId: child.sessionId,
             parentSessionId: session.sessionId,
             parentAgentId: session.agentId,
             childAgentId,
@@ -4674,104 +4665,65 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           eventBus.emit('chat:stream', { sessionId, userMessage: body.message });
 
           // For stream actions, release the mutex inside the stream (not the outer finally)
-          // because the ReadableStream body runs asynchronously after Response is returned.
+          // because the stream body runs asynchronously after Response is returned.
           const streamRelease = releaseMutex;
           const streamAbort = sessionController.registerSession(sessionId);
-          const encoder = new TextEncoder();
-          // #242: bridge runtime EventBus tool lifecycle events into the SSE
-          // stream. The ToolRegistry wrapper at line ~1820 emits tool:start /
-          // tool:complete for every agent-loop tool call, but those signals
-          // never reached SSE subscribers — clients had to listen on the WS
-          // bus separately. We subscribe here and forward only events whose
-          // `sessionId` matches the active session so cross-session noise
-          // doesn't leak into one client's stream. The subscription is torn
-          // down in `finally` below alongside the session-controller cleanup.
-          let unsubscribeToolEvents: (() => void) | undefined;
-          const stream = new ReadableStream({
-            async start(controller) {
-              unsubscribeToolEvents = eventBus.subscribe((event) => {
-                // #181 (v0.8.4): forward `skill:matched` so the chat-view chip
-                // row can render the matching skills above the next assistant
-                // message. Same per-session filter as tool:* events.
-                if (event.type === 'skill:matched') {
-                  if ((event.data as { sessionId?: string }).sessionId !== sessionId) return;
-                  try {
-                    const d = event.data as { matches?: unknown; query?: string };
-                    controller.enqueue(encoder.encode(`data: ${JSON.stringify({
-                      type: 'skill-matched',
-                      matches: d.matches,
-                      query: d.query,
-                    })}\n\n`));
-                  } catch {
-                    // Controller closed mid-turn — swallow.
+          const toolFrames = new ToolFrameCorrelator();
+          releaseHandledByStream = true;
+          return createChatStreamResponse(async (sink) => {
+            // Bridge this session's bus tool lifecycle and skill matches into
+            // the stream. The correlator drops bus copies of
+            // calls the agent loop already announced so each call renders as
+            // exactly one card.
+            const unsubscribeBus = eventBus.subscribeEnvelopes((event) => {
+              if (event.type === 'skill:matched') {
+                const d = event.data as { matches?: unknown; query?: string };
+                sink.send({ type: 'skill-matched', matches: Array.isArray(d.matches) ? d.matches : [], query: d.query });
+                return;
+              }
+              const frame = event.type === 'tool:start'
+                ? toolFrames.fromBusStart(event.data)
+                : toolFrames.fromBusComplete(event.data);
+              if (frame) sink.send(frame);
+            }, { types: ['tool:start', 'tool:complete', 'skill:matched'], sessionId });
+            try {
+              const loop = createConfiguredAgent(undefined, locale);
+              const existingSession = await store.get(sessionId);
+              const sessionState: SessionState = existingSession ?? {
+                agentId: options.agentId ?? 'crowclaw',
+                sessionId,
+                messages: [],
+                updatedAt: new Date().toISOString(),
+                userId: body.userId,
+                workspaceId: body.workspaceId,
+              };
+
+              if (typeof loop.runStreaming === 'function') {
+                for await (const event of loop.runStreaming({
+                  userMessage: body.message,
+                  sessionState,
+                  locale,
+                  signal: streamAbort.signal,
+                })) {
+                  if (streamAbort.signal.aborted) {
+                    sink.send({ type: 'error', error: 'Session aborted' });
+                    sink.send({ type: 'done', response: '', terminationReason: 'aborted' });
+                    break;
                   }
-                  return;
+                  toolFrames.noteLoopFrame(event);
+                  sink.send(event);
                 }
-                if (event.type !== 'tool:start' && event.type !== 'tool:complete') return;
-                if ((event.data as { sessionId?: string }).sessionId !== sessionId) return;
-                try {
-                  if (event.type === 'tool:start') {
-                    const d = event.data as { callId?: string; toolName?: string; args?: unknown; startedAt?: string };
-                    controller.enqueue(encoder.encode(`data: ${JSON.stringify({
-                      type: 'tool-start',
-                      toolName: d.toolName,
-                      toolCallId: d.callId,
-                      args: d.args,
-                      startedAt: d.startedAt,
-                    })}\n\n`));
-                  } else {
-                    const d = event.data as { callId?: string; ok?: boolean; output?: string; durationMs?: number; auditId?: string; error?: boolean };
-                    controller.enqueue(encoder.encode(`data: ${JSON.stringify({
-                      type: 'tool-complete',
-                      toolCallId: d.callId,
-                      ok: d.ok,
-                      output: d.output,
-                      durationMs: d.durationMs,
-                      auditId: d.auditId,
-                      ...(d.error ? { error: d.output } : {}),
-                    })}\n\n`));
-                  }
-                } catch {
-                  // Controller may be closed if the client disconnected mid-turn;
-                  // swallow the enqueue error so a broken pipe doesn't crash the
-                  // listener for other (still-live) subscribers.
-                }
-              });
-              try {
-                const loop = createConfiguredAgent(undefined, locale);
-                const existingSession = await store.get(sessionId);
-                const sessionState: SessionState = existingSession ?? {
-                  agentId: options.agentId ?? 'crowclaw',
+              } else {
+                const result = await runConfiguredAgent({
                   sessionId,
-                  messages: [],
-                  updatedAt: new Date().toISOString(),
+                  userMessage: body.message,
                   userId: body.userId,
                   workspaceId: body.workspaceId,
-                };
-
-                if (typeof loop.runStreaming === 'function') {
-                  for await (const event of loop.runStreaming({
-                    userMessage: body.message,
-                    sessionState,
-                    locale,
-                  })) {
-                    if (streamAbort.signal.aborted) {
-                      controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'error', error: 'Session aborted' })}\n\n`));
-                      break;
-                    }
-                    controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
-                  }
-                } else {
-                  const result = await runConfiguredAgent({
-                    sessionId,
-                    userMessage: body.message,
-                    userId: body.userId,
-                    workspaceId: body.workspaceId,
-                    locale,
-                    systemPrompt: 'You are CrowClaw, an AI assistant with tool-use capabilities. You can search the web, read/write files, manage scheduled tasks and reminders, and more. Use your available tools proactively to fulfill user requests.'
-                  });
-                  controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'done', response: result.finalResponse })}\n\n`));
-                }
+                  locale,
+                  systemPrompt: 'You are CrowClaw, an AI assistant with tool-use capabilities. You can search the web, read/write files, manage scheduled tasks and reminders, and more. Use your available tools proactively to fulfill user requests.'
+                });
+                sink.send({ type: 'done', response: result.finalResponse, terminationReason: result.terminationReason });
+              }
               // Post-stream: capture memory and skills (same as sync path)
               try {
                 const updatedSession = await store.get(sessionId);
@@ -4799,30 +4751,30 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
                   eventBus.emit('session:updated', { sessionId, messageCount: updatedSession.messages.length });
                 }
               } catch { /* best-effort post-stream capture */ }
-              } catch (err: unknown) { // eslint-disable-line -- outer try-catch for stream errors
-                const msg = err instanceof Error ? err.message : String(err);
+            } catch (err: unknown) {
+              const msg = err instanceof Error ? err.message : String(err);
+              // A client hang-up or an operator abort ends the run on purpose;
+              // reporting it as chat:error would be a false failure.
+              if (!sink.disconnected && !streamAbort.signal.aborted) {
                 eventBus.emit('chat:error', { sessionId, error: msg });
-                controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'error', error: msg })}\n\n`));
-              } finally {
-                sessionController.unregisterSession(sessionId);
-                // #242: detach the tool-event forwarder before releasing the
-                // mutex so a late tool:complete (e.g. from a still-draining
-                // worker) doesn't try to enqueue into a closed controller.
-                unsubscribeToolEvents?.();
-                streamRelease?.();
               }
-              controller.enqueue(encoder.encode('data: [DONE]\n\n'));
-              controller.close();
-            },
-          });
-
-          // Mark that the stream handler owns the release — outer finally should skip
-          releaseHandledByStream = true;
-          return new Response(stream, {
-            headers: {
-              'content-type': 'text/event-stream',
-              'cache-control': 'no-cache',
-              'connection': 'keep-alive',
+              sink.send({ type: 'error', error: msg });
+              sink.send({ type: 'done', response: '', terminationReason: streamAbort.signal.aborted ? 'aborted' : 'error' });
+            } finally {
+              sessionController.unregisterSession(sessionId);
+              // Detach the bus bridge before releasing the mutex so a late
+              // tool:complete cannot reach a finished stream.
+              unsubscribeBus();
+              streamRelease?.();
+            }
+          }, {
+            request,
+            onDisconnect: () => {
+              // Only abort the run this stream started; the session id may
+              // already belong to a newer run.
+              const active = sessionController.getActiveSessions().find((s) => s.sessionId === sessionId);
+              if (active?.abortController === streamAbort) sessionController.abort(sessionId, 'client_disconnected');
+              else streamAbort.abort();
             },
           });
         }
@@ -4873,8 +4825,11 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
 
       // --- Mutation API endpoints (dashboard config management) ---
 
+      // Historically a no-op that answered `ok: true` without applying
+      // anything. Whole-config writes now go through the harness document,
+      // which validates and persists atomically.
       if (request.method === 'POST' && url.pathname === '/api/config') {
-        const configBody = await request.json() as Record<string, unknown>;
+        const configBody = await request.json().catch(() => ({})) as Record<string, unknown>;
         const blockedField = sanitizeConfigMutation(configBody);
         if (blockedField) {
           return Response.json(
@@ -4882,7 +4837,17 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
             { status: 403 }
           );
         }
-        return Response.json({ ok: true, config: configStore.snapshot() });
+        return Response.json(
+          {
+            ok: false,
+            error: {
+              code: 'NOT_IMPLEMENTED',
+              message: 'POST /api/config does not apply changes. Use PUT or PATCH /api/harness for the agent harness, or the per-section /api/config/* routes.',
+            },
+            see: '/api/harness',
+          },
+          { status: 501 },
+        );
       }
 
       // Provider config save — persist through configStore (no process.env mutation).
@@ -5357,7 +5322,19 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
             { status: 403 }
           );
         }
-        configStore.setAgentConfig(body as Partial<import('./config-store.js').AgentConfig>);
+        const agentValidation = validateAgentConfigPatch(body);
+        if (!agentValidation.valid) {
+          return Response.json(
+            {
+              ok: false,
+              error: { code: 'VALIDATION_ERROR', message: agentValidation.errors.map((e) => `${e.field}: ${e.message}`).join('; ') },
+              errors: agentValidation.errors,
+            },
+            { status: 400 },
+          );
+        }
+        configStore.setAgentConfig(agentValidation.patch as import('./config-store.js').AgentConfigPatch);
+        await configStore.flush();
         return Response.json({ ok: true, config: configStore.getAgentConfig() });
       }
 
@@ -5860,20 +5837,20 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           });
         }
 
-        // Prefer the cookie the browser already holds from /api/auth/verify.
-        // Bearer header stays supported for non-browser clients. We intentionally
-        // do NOT accept `?token=...` query params: they leak into access logs,
-        // proxy logs, and the browser's Referer header.
-        const cookieAuth = parseCookieToken(request.headers.get('cookie'));
-        const bearerHeader = request.headers.get('authorization');
-        const wsBearer = bearerHeader?.startsWith('Bearer ') ? bearerHeader.slice(7) : null;
-
-        const derivedCookie = getDerivedCookieToken(dashToken);
-        const cookieMatches = !!dashToken && cookieAuth !== null && timingSafeEqual(cookieAuth, derivedCookie);
-        const bearerMatches = !!dashToken && wsBearer !== null && timingSafeEqual(wsBearer, dashToken);
-        const wsAuthenticated = cookieMatches || bearerMatches;
-
-        if (dashToken && !wsAuthenticated) {
+        // Same identity resolution as /api/* (session cookie, Bearer, proxy
+        // identity, local operator). Bearer stays supported for non-browser
+        // clients. We intentionally do NOT accept `?token=...` query params:
+        // they leak into access logs, proxy logs, and the Referer header.
+        const wsIdentity = resolvedAuth.identity;
+        // Cross-site WebSocket hijacking: browsers attach ambient credentials
+        // (cookies, proxy identity, loopback) to any page's handshake, so the
+        // Origin must be ours unless the caller presented a Bearer token.
+        const wsOrigin = checkWebSocketOrigin(request, resolvedAuth.via, net, auth.env().CROWCLAW_ALLOWED_ORIGINS);
+        if (!wsOrigin.ok) {
+          log.warn('Cross-origin WebSocket rejected', { component: 'security', clientIp: wsClientIp, origin: request.headers.get('origin') });
+          return new Response('Forbidden — cross-origin WebSocket', { status: 403 });
+        }
+        if (!wsIdentity) {
           // Issue #69: count this as a failed auth attempt so repeated bad
           // tokens trigger the exponential backoff ban.
           wsAuthRateLimiter.recordFailure(wsClientIp);
@@ -5882,12 +5859,16 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
         // Issue #69: clear the failure window + ban escalation for this IP
         // so a legitimate user does not stay penalised after fixing their token.
         wsAuthRateLimiter.recordSuccess(wsClientIp);
-        // Only the owner-of-the-host (localhost + no token configured) gets
-        // "authenticated" privileges (can send session:abort). Without this
-        // tightening, any local process or malicious page could abort sessions
-        // by ID via cross-site WebSocket on localhost dev deployments.
-        const privileged = wsAuthenticated || (!dashToken && isLocalhost);
-        return handleWebSocketUpgrade(request, eventBus, wsManager, privileged);
+        // Privileged sockets may send session:abort. Viewers stay read-only,
+        // and the tokenless local identity only exists for genuinely local
+        // callers (loopback bind + loopback peer + not proxied).
+        const privileged = hasRole(wsIdentity, 'operator');
+        // Node hosts complete the handshake themselves with the `ws` library
+        // after reading this decision; Workers/Bun upgrade via WebSocketPair.
+        // Sockets opened with a dashboard session close when it is revoked.
+        const wsMeta = resolvedAuth.session?.sid ? { authSid: String(resolvedAuth.session.sid) } : {};
+        if (isNodeUpgrade(request)) return acceptNodeUpgrade(request, privileged, wsManager, wsMeta);
+        return handleWebSocketUpgrade(request, eventBus, wsManager, privileged, wsMeta);
       }
 
       // --- Config schema routes ---
@@ -6116,5 +6097,5 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
        return Response.json({ error: 'Internal error' }, { status: 500 });
      }
     
-  };
+  }
 }

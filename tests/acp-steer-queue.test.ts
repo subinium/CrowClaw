@@ -258,7 +258,7 @@ describe('AcpServer steer + queue methods (#314)', () => {
     });
 
     expect(response.error).toBeDefined();
-    expect(response.error?.code).toBe(-32600);
+    expect(response.error?.code).toBe(-32602);
   });
 
   it('acp.steer returns METHOD_NOT_FOUND when loop omits steer hook', async () => {
@@ -340,7 +340,7 @@ describe('AcpServer steer + queue methods (#314)', () => {
       method: 'acp.queue',
       params: { sessionId: 'no-such-session', message: 'x' },
     });
-    expect(response.error?.code).toBe(-32600);
+    expect(response.error?.code).toBe(-32602);
   });
 
   it('acp.queue returns METHOD_NOT_FOUND when loop omits queue hook', async () => {
