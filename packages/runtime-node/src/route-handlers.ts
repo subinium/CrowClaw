@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { createHmac, randomBytes, timingSafeEqual as cryptoTimingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -84,6 +84,18 @@ import {
 import { InMemorySessionStore } from '@crowclaw/storage';
 import { listToolsetPresets } from '@crowclaw/tools';
 import { createScheduledAgentJob } from '@crowclaw/scheduler';
+import { constantTimeEqual } from '@crowclaw/shared';
+import {
+  authorizeRole,
+  callerScopeForIdentity,
+  checkCsrf,
+  checkWebSocketOrigin,
+  createAuthService,
+  hasRole,
+  isLoopbackHostname,
+  narrowCallerScope,
+  parseCallerScopeHeader,
+} from './auth/index.js';
 import { pruneDeadBridgeProcesses } from './bridge-process.js';
 import { handleCodeBridgeRoutes } from './bridge-routes.js';
 import { pruneStaleBridgeSessions } from './bridge-state.js';
@@ -166,6 +178,13 @@ export function sanitizeConfigMutation(body: Record<string, unknown>): string | 
   return null;
 }
 
+/**
+ * Read-only routes an unauthenticated *local operator* may call while a
+ * dashboard token is configured. "Local" means loopback bind AND loopback
+ * peer AND no proxy headers (see auth/network.ts); a loopback bind alone is
+ * not enough because `tailscale serve` or a reverse proxy makes every remote
+ * caller arrive from 127.0.0.1.
+ */
 export function isLocalOperatorBypassRoute(pathname: string, method: string): boolean {
   if (method !== 'GET') return false;
   if (pathname === '/api/config/snapshot' || pathname === '/api/config/schema') return true;
@@ -485,7 +504,7 @@ export function getRouteCapture(match: RegExpMatchArray | null, index: number): 
 }
 
 export function isLocalhostAddress(hostname: string): boolean {
-  return hostname === '127.0.0.1' || hostname === '::1' || hostname === 'localhost';
+  return isLoopbackHostname(hostname);
 }
 
 export function parseCookieToken(cookieHeader: string | null): string | null {
@@ -530,9 +549,9 @@ export function parseUsdCap(value: string | undefined): number | null {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
+/** Byte-length-safe constant-time compare (never throws on multibyte input). */
 export function timingSafeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  return cryptoTimingSafeEqual(Buffer.from(a), Buffer.from(b));
+  return constantTimeEqual(a, b);
 }
 
 export function verifyTelegramWebhookSecret(request: Request, secret: string): boolean {
@@ -594,10 +613,6 @@ export function verifyWebhookBearerSecret(request: Request, secret: string): boo
   }
   const customSecret = request.headers.get('x-webhook-secret');
   return customSecret ? timingSafeEqual(customSecret, secret) : false;
-}
-
-function parseGatewayCallerScope(value: string | null): GatewayCallerScope | null {
-  return value === 'pairing' || value === 'operator' || value === 'owner' ? value : null;
 }
 
 function rejectTokenScopeMutation(callerScope: GatewayCallerScope, targetScope: GatewayCallerScope): Response | null {
@@ -708,7 +723,17 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
   let publicUrl = ctx.publicUrl;
   let releaseCheckCache = ctx.releaseCheckCache;
 
-  return async function handleRuntimeRequest(request: Request): Promise<Response> {
+  const auth = ctx.auth ?? createAuthService({
+    getDashboardToken: () => ctx.dashboardToken(),
+    getPublicUrl: () => configStore?.getPublicUrl?.() || publicUrl,
+    log,
+  });
+
+  // Sliding session refresh: the auth layer may queue a re-signed cookie
+  // while resolving identity; attach it to whatever response the route builds.
+  return async (request: Request): Promise<Response> => auth.decorateResponse(request, await handleRuntimeRequest(request));
+
+  async function handleRuntimeRequest(request: Request): Promise<Response> {
     const dashboardTokenReady = ctx.dashboardTokenReady();
     const provider = ctx.provider();
     const contextEngineResult = ctx.contextEngineResult();
@@ -753,15 +778,16 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
         return remoteAddr;
       };
 
+      // Identity for this request; resolved below for /api/* and /ws.
+      let resolvedAuth: { identity: any; via: any; session?: any } = { identity: null, via: null };
+
       const getChatRateLimitKey = (req: Request): string => {
-        const authHeader = req.headers.get('authorization');
-        const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
-        if (dashToken && bearerToken !== null && timingSafeEqual(bearerToken, dashToken)) {
+        const identity = resolvedAuth.identity;
+        if (identity?.provider === 'token' && dashToken) {
           return `chat:token:${hashRateLimitSubject(dashToken)}`;
         }
-        const cookieToken = parseCookieToken(req.headers.get('cookie'));
-        if (dashToken && cookieToken !== null && timingSafeEqual(cookieToken, getDerivedCookieToken(dashToken))) {
-          return `chat:token:${hashRateLimitSubject(dashToken)}`;
+        if (identity && identity.provider !== 'local') {
+          return `chat:user:${hashRateLimitSubject(`${identity.provider}:${identity.subject}`)}`;
         }
         return `chat:ip:${getClientIp(req)}`;
       };
@@ -778,7 +804,21 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           { status: 429, headers: { 'Retry-After': '60' } },
         );
       };
-      let gatewayCallerScope: GatewayCallerScope = 'owner';
+      let gatewayCallerScope: GatewayCallerScope = 'pairing';
+
+      // The embedded MCP server is constructed with a per-process owner
+      // capability (see index.ts). Owners -- by whatever method they
+      // authenticated, and not narrowed by x-crowclaw-caller-scope -- get it
+      // injected; everyone else is a non-owner MCP client. This keeps MCP
+      // owner gating in step with dashboard-token rotation and SSO identities.
+      const embeddedMcpCallerToken = (req: Request): string | undefined => {
+        const capability = ctx.embeddedMcpOwnerCapability;
+        if (!capability) {
+          const header = req.headers.get('authorization');
+          return header?.startsWith('Bearer ') ? header.slice(7) : undefined;
+        }
+        return resolvedAuth.identity && gatewayCallerScope === 'owner' ? capability : undefined;
+      };
 
       const enforceWebhookRateLimit = (platform: string, message: NormalizedInboundMessage, req: Request): Response | null => {
         const limit = parsePositiveIntEnv(runtimeEnv.CROWCLAW_WEBHOOK_RATE_LIMIT, 10);
@@ -866,104 +906,79 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
         }
       }
 
-      // Auth verification endpoint
-      if (request.method === 'POST' && url.pathname === '/api/auth/verify') {
-        if (!dashToken) {
-          if (isLocalhost) {
-            return Response.json({ ok: true, bypass: true });
-          }
-          return Response.json({ error: 'CROWCLAW_DASHBOARD_TOKEN is required when binding to non-localhost' }, { status: 500 });
+      // SSO endpoints are unauthenticated and make outbound IdP requests.
+      if (request.method === 'GET' && (url.pathname === '/api/auth/sso/start' || url.pathname === '/api/auth/sso/callback')) {
+        const clientIp = getClientIp(request);
+        if (!authRateLimiter.check(`sso:${clientIp}`, 20, 60_000) || !authRateLimiter.check('__global_sso__', 120, 60_000)) {
+          log.warn('SSO rate limit exceeded', { component: 'security', clientIp, path: url.pathname });
+          return new Response(null, { status: 302, headers: { location: '/?auth_error=rate_limited', 'cache-control': 'no-store' } });
         }
-        // #128: defensive read — caps the body even when Content-Length is
-        // absent or lying (chunked transfers). This is the unauthenticated
-        // surface, so it is the highest-value site to harden beyond the
-        // header precheck above.
-        const parsed = await readJsonWithSizeCap<{ token?: string }>(request);
-        if (!parsed.ok) return parsed.response;
-        const body = parsed.value;
-        if (dashToken && timingSafeEqual(body.token ?? '', dashToken)) {
-          const cookieValue = getDerivedCookieToken(dashToken);
-          const secureSuffix = isLocalhost ? '' : '; Secure';
-          const headers = new Headers({ 'content-type': 'application/json' });
-          headers.set('Set-Cookie', `crowclaw_auth=${cookieValue}; HttpOnly; SameSite=Strict; Path=/${secureSuffix}`);
-          return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
-        }
-        return Response.json({ ok: false });
       }
 
-      // Auth logout endpoint — clears the HttpOnly cookie. We can't clear
-      // an HttpOnly cookie from JS, so the client calls this to sign out.
-      if (request.method === 'POST' && url.pathname === '/api/auth/logout') {
-        const secureSuffix = isLocalhost ? '' : '; Secure';
-        const headers = new Headers({ 'content-type': 'application/json' });
-        headers.set(
-          'Set-Cookie',
-          `crowclaw_auth=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureSuffix}`,
-        );
-        return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
+      // Who is calling: bind + socket peer + proxy headers decide whether the
+      // caller is the local operator; credentials decide everything else.
+      const isTrustedProxyPeer = (peer: string): boolean => {
+        if (!(configStore.getTrustProxy() || options.trustProxy)) return false;
+        return !trustedProxyMatchers || trustedProxyMatchers.some((m) => m(peer));
+      };
+      const net = auth.analyze(request, url, { bindHostname, isTrustedProxy: isTrustedProxyPeer });
+      if (url.pathname.startsWith('/api/') || url.pathname === '/ws') {
+        resolvedAuth = await auth.resolve(request, net);
       }
+      const requestIdentity = resolvedAuth.identity;
 
-      // Auth check endpoint (cookie-based, does not leak token)
-      if (request.method === 'GET' && url.pathname === '/api/auth/check') {
-        const cookieAuth = parseCookieToken(request.headers.get('cookie'));
-        const headerAuth = request.headers.get('authorization')?.startsWith('Bearer ')
-          ? request.headers.get('authorization')!.slice(7) : null;
-        if (!dashToken) {
-          return Response.json({ authenticated: isLocalhost });
-        }
-        const derivedCookie = getDerivedCookieToken(dashToken);
-        return Response.json({ authenticated: (cookieAuth !== null && timingSafeEqual(cookieAuth, derivedCookie)) || (headerAuth !== null && timingSafeEqual(headerAuth, dashToken)) });
-      }
+      // /api/auth/* (verify, logout, check, me, sso/start, sso/callback)
+      const authRouteResponse = await auth.handleAuthRoute(request, url, {
+        net,
+        readJson: (req: Request) => readJsonWithSizeCap(req),
+      });
+      if (authRouteResponse) return authRouteResponse;
 
       // Auth middleware for /api/* routes
-      if (
-        url.pathname.startsWith('/api/')
-        && url.pathname !== '/api/auth/verify'
-        && url.pathname !== '/api/auth/check'
-        && url.pathname !== '/api/auth/logout'
-      ) {
-        const authHeader = request.headers.get('authorization');
-        const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
-        const cookieToken = parseCookieToken(request.headers.get('cookie'));
-        const derivedCookie = getDerivedCookieToken(dashToken);
-        const tokenMatch = dashToken ? ((bearerToken !== null && timingSafeEqual(bearerToken, dashToken)) || (cookieToken !== null && timingSafeEqual(cookieToken, derivedCookie))) : false;
-        gatewayCallerScope = tokenMatch
-          ? 'owner'
-          : (parseGatewayCallerScope(request.headers.get('x-crowclaw-caller-scope')) ?? 'owner');
-
-        // Dangerous routes require auth, regardless of localhost — UNLESS we're
-        // in dev mode (no dashToken) AND the route is a dashboard-config
-        // read/write that the UI needs to bootstrap (config fetches,
-        // provider-config display). Execution routes (terminal exec, workspace
-        // mutations, MCP server CRUD, scheduler start/stop) stay locked even
-        // on localhost so a misconfigured dashboard token doesn't open a
-        // remote-code-execution surface for a malicious browser tab on the
-        // same host.
-        // See `tests/security-critical.test.ts` for the binding contract.
-        if (isDangerousRoute(url.pathname)) {
+      if (url.pathname.startsWith('/api/')) {
+        const dangerous = isDangerousRoute(url.pathname);
+        if (!requestIdentity) {
           if (!dashToken) {
-            // Dev-mode (no token) carve-out on localhost — see comment block
-            // above isLocalDashConfigRoute for rationale.
-            //   1) GET on any dangerous route is read-only (listings, status,
-            //      configuration display) — the dashboard fetches many of
-            //      these on init and would otherwise 401-storm.
-            //   2) The explicit dashboard-config endpoints (read+write) for
-            //      the setup wizard.
-            //   3) The historic gateway-mutation carve-out.
-            // POST/PUT/PATCH/DELETE on execution routes (terminal exec,
-            // workspace mutate, MCP CRUD, scheduler control) stay locked.
-            const isReadOnly = request.method === 'GET' || request.method === 'HEAD';
-            const localDashOk = isLocalhost && (isReadOnly || isLocalDashConfigRoute(url.pathname));
-            if (!isGatewayMutationRoute(url.pathname) && !localDashOk) {
-              return Response.json({ error: 'CROWCLAW_DASHBOARD_TOKEN must be set to access dangerous routes' }, { status: 401 });
-            }
-          } else if (!tokenMatch) {
+            // Loopback bind without a token, but the caller is not local
+            // (proxied, non-loopback peer, or a foreign Host header).
+            return Response.json(
+              { error: 'CROWCLAW_DASHBOARD_TOKEN is required for non-local access' },
+              { status: 401 },
+            );
+          }
+          // Localhost keeps a narrow read-only operator bypass for selected routes.
+          if (dangerous || !net.local || !isLocalOperatorBypassRoute(url.pathname, request.method)) {
             return Response.json({ error: 'Unauthorized' }, { status: 401 });
           }
-        } else if (dashToken && !tokenMatch && (!isLocalhost || !isLocalOperatorBypassRoute(url.pathname, request.method))) {
-          // Non-dangerous routes: require auth by default when a token is configured.
-          // Localhost keeps a narrow operator/test bypass only for selected routes.
-          return Response.json({ error: 'Unauthorized' }, { status: 401 });
+          gatewayCallerScope = 'pairing';
+        } else {
+          const csrf = checkCsrf(request, url.pathname, resolvedAuth.via, net, auth.env().CROWCLAW_ALLOWED_ORIGINS);
+          if (!csrf.ok) {
+            log.warn('CSRF check rejected request', { component: 'security', path: url.pathname, reason: csrf.reason, via: resolvedAuth.via });
+            return Response.json({ error: 'CSRF check failed', code: 'CSRF_REJECTED', reason: csrf.reason }, { status: 403 });
+          }
+          // Dangerous routes stay locked for the tokenless local operator except
+          // for the dashboard bootstrap carve-out: read-only GETs, the setup
+          // wizard config endpoints, and the historic gateway-mutation routes.
+          // Execution routes (terminal exec, workspace mutate, MCP CRUD,
+          // scheduler control) need a real credential even on localhost so a
+          // malicious tab on the same host cannot reach them.
+          // See `tests/security-critical.test.ts` for the binding contract.
+          if (dangerous && requestIdentity.provider === 'local') {
+            const isReadOnly = request.method === 'GET' || request.method === 'HEAD';
+            if (!isGatewayMutationRoute(url.pathname) && !isReadOnly && !isLocalDashConfigRoute(url.pathname)) {
+              return Response.json({ error: 'CROWCLAW_DASHBOARD_TOKEN must be set to access dangerous routes' }, { status: 401 });
+            }
+          }
+          const roleDecision = authorizeRole(requestIdentity, url.pathname, request.method, dangerous);
+          if (!roleDecision.ok) {
+            return Response.json({ error: roleDecision.error }, { status: roleDecision.status });
+          }
+          // The self-asserted scope header can only narrow the identity's scope.
+          gatewayCallerScope = narrowCallerScope(
+            callerScopeForIdentity(requestIdentity),
+            parseCallerScopeHeader(request.headers.get('x-crowclaw-caller-scope')),
+          );
         }
       }
 
@@ -3708,9 +3723,8 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
       }
 
       if (request.method === 'GET' && url.pathname === routePaths.mcp.serverTools) {
-        // #154: filter ownerOnly tools out of the unauthenticated listing.
-        const auth = request.headers.get('authorization');
-        const callerToken = auth?.startsWith('Bearer ') ? auth.slice(7) : undefined;
+        // #154: filter ownerOnly tools out of the non-owner listing.
+        const callerToken = embeddedMcpCallerToken(request);
         return Response.json({
           server: {
             name: options.agentId ?? 'crowclaw-mcp-server',
@@ -3721,10 +3735,10 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
       }
 
       if (request.method === 'POST' && url.pathname === routePaths.mcp.serverRequest) {
-        // #152: extract bearer token and inject into _meta so the MCP server
-        // can enforce ownerOnly gating (without this every caller was owner).
-        const auth = request.headers.get('authorization');
-        const callerToken = auth?.startsWith('Bearer ') ? auth.slice(7) : undefined;
+        // #152: the MCP server enforces ownerOnly gating on `_meta.token`.
+        // Derive it from the resolved identity and never trust a
+        // client-supplied `_meta.token`.
+        const callerToken = embeddedMcpCallerToken(request);
         const body = (await request.json()) as {
           jsonrpc: '2.0';
           id: number | string;
@@ -3732,9 +3746,8 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           params?: Record<string, unknown>;
           _meta?: { token?: string; [key: string]: unknown };
         };
-        if (callerToken) {
-          body._meta = { ...(body._meta ?? {}), token: callerToken };
-        }
+        const { token: _clientToken, ...restMeta } = body._meta ?? {};
+        body._meta = callerToken ? { ...restMeta, token: callerToken } : restMeta;
         return Response.json(await embeddedMcpServer.handleRequest(body));
       }
 
@@ -5860,20 +5873,20 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           });
         }
 
-        // Prefer the cookie the browser already holds from /api/auth/verify.
-        // Bearer header stays supported for non-browser clients. We intentionally
-        // do NOT accept `?token=...` query params: they leak into access logs,
-        // proxy logs, and the browser's Referer header.
-        const cookieAuth = parseCookieToken(request.headers.get('cookie'));
-        const bearerHeader = request.headers.get('authorization');
-        const wsBearer = bearerHeader?.startsWith('Bearer ') ? bearerHeader.slice(7) : null;
-
-        const derivedCookie = getDerivedCookieToken(dashToken);
-        const cookieMatches = !!dashToken && cookieAuth !== null && timingSafeEqual(cookieAuth, derivedCookie);
-        const bearerMatches = !!dashToken && wsBearer !== null && timingSafeEqual(wsBearer, dashToken);
-        const wsAuthenticated = cookieMatches || bearerMatches;
-
-        if (dashToken && !wsAuthenticated) {
+        // Same identity resolution as /api/* (session cookie, Bearer, proxy
+        // identity, local operator). Bearer stays supported for non-browser
+        // clients. We intentionally do NOT accept `?token=...` query params:
+        // they leak into access logs, proxy logs, and the Referer header.
+        const wsIdentity = resolvedAuth.identity;
+        // Cross-site WebSocket hijacking: browsers attach ambient credentials
+        // (cookies, proxy identity, loopback) to any page's handshake, so the
+        // Origin must be ours unless the caller presented a Bearer token.
+        const wsOrigin = checkWebSocketOrigin(request, resolvedAuth.via, net, auth.env().CROWCLAW_ALLOWED_ORIGINS);
+        if (!wsOrigin.ok) {
+          log.warn('Cross-origin WebSocket rejected', { component: 'security', clientIp: wsClientIp, origin: request.headers.get('origin') });
+          return new Response('Forbidden — cross-origin WebSocket', { status: 403 });
+        }
+        if (!wsIdentity) {
           // Issue #69: count this as a failed auth attempt so repeated bad
           // tokens trigger the exponential backoff ban.
           wsAuthRateLimiter.recordFailure(wsClientIp);
@@ -5882,11 +5895,10 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
         // Issue #69: clear the failure window + ban escalation for this IP
         // so a legitimate user does not stay penalised after fixing their token.
         wsAuthRateLimiter.recordSuccess(wsClientIp);
-        // Only the owner-of-the-host (localhost + no token configured) gets
-        // "authenticated" privileges (can send session:abort). Without this
-        // tightening, any local process or malicious page could abort sessions
-        // by ID via cross-site WebSocket on localhost dev deployments.
-        const privileged = wsAuthenticated || (!dashToken && isLocalhost);
+        // Privileged sockets may send session:abort. Viewers stay read-only,
+        // and the tokenless local identity only exists for genuinely local
+        // callers (loopback bind + loopback peer + not proxied).
+        const privileged = hasRole(wsIdentity, 'operator');
         return handleWebSocketUpgrade(request, eventBus, wsManager, privileged);
       }
 
@@ -6116,5 +6128,5 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
        return Response.json({ error: 'Internal error' }, { status: 500 });
      }
     
-  };
+  }
 }

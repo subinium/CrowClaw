@@ -76,6 +76,8 @@ import {
   summarizeProviderPoolFromEnv,
 } from './runtime-init.js';
 import { createRuntimeShutdown } from './runtime-lifecycle.js';
+import { createAuthService, type TailscaleWhois } from './auth/index.js';
+import { randomToken } from '@crowclaw/shared';
 import { createDefaultPluginManager, createRuntimePluginCatalog } from './runtime-plugins.js';
 import { createRuntimeScheduler } from './runtime-scheduler.js';
 import { configureTelegramWebhookStartup, pruneCheckpointStartup, warnWhenDashboardTokenMissing } from './runtime-startup.js';
@@ -98,12 +100,29 @@ export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
   let dashboardToken = runtimeEnv.CROWCLAW_DASHBOARD_TOKEN?.trim() || undefined;
   let secretLoadError: string | null = null;
   let dashboardTokenReady: Promise<void> = Promise.resolve();
+  // Auth secrets go through the same chain (op://, sops:, files) and are
+  // re-read on SIGHUP. A failure here disables sessions/SSO, not the runtime.
+  let sessionSecret: string | undefined;
+  let oidcClientSecret: string | undefined;
   const refreshRuntimeSecrets = async (): Promise<void> => {
     try {
       dashboardToken = await secretChain.resolve('CROWCLAW_DASHBOARD_TOKEN');
       secretLoadError = null;
     } catch (err: unknown) {
       secretLoadError = err instanceof Error ? err.message : String(err);
+    }
+    for (const [key, assign] of [
+      ['CROWCLAW_SESSION_SECRET', (v: string | undefined) => { sessionSecret = v; }],
+      ['CROWCLAW_OIDC_CLIENT_SECRET', (v: string | undefined) => { oidcClientSecret = v; }],
+    ] as const) {
+      try {
+        assign(await secretChain.resolve(key));
+      } catch (err: unknown) {
+        assign(undefined);
+        // Safe despite `log` being declared below: this runs after the first
+        // await above, i.e. after createNodeRuntime's synchronous body.
+        log.error(`Failed to resolve ${key}`, { component: 'secrets', error: err instanceof Error ? err.message : String(err) });
+      }
     }
   };
   dashboardTokenReady = refreshRuntimeSecrets();
@@ -438,16 +457,17 @@ export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
     });
   });
 
-  // #152: wire ownerToken from CROWCLAW_DASHBOARD_TOKEN so the embedded MCP
-  // server enforces ownerOnly tool gating. Without this, the bridge runs in
-  // "legacy mode" where every caller is treated as owner — any unauthenticated
-  // POST to /api/mcp/server/request could invoke `crowclaw.chat`.
-  const embeddedMcpOwnerToken = (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process?.env?.CROWCLAW_DASHBOARD_TOKEN;
+  // #152: the embedded MCP server always enforces ownerOnly tool gating. Its
+  // owner token is a per-process capability that the route layer injects
+  // only for callers whose resolved identity is owner, so gating follows the
+  // secret-chain dashboard token (op://, sops:, SIGHUP rotation) and SSO
+  // owners instead of a raw env snapshot.
+  const embeddedMcpOwnerCapability = `ccmcp_${randomToken(32)}`;
   const { embeddedMcpServer, embeddedAcpServer } = createEmbeddedProtocolServers({
     run: async (input) => runConfiguredAgent({ ...input, systemPrompt: input.systemPrompt ?? '' }),
     agentId: options.agentId ?? 'crowclaw-mcp-server',
     version,
-    ownerToken: embeddedMcpOwnerToken,
+    ownerToken: embeddedMcpOwnerCapability,
     sessionStore: store,
     toolCatalog: tools,
   });
@@ -495,6 +515,14 @@ export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
     log,
   });
   const publicUrl = configureTelegramWebhookStartup({ options, runtimeEnv, configStore, log });
+  const auth = createAuthService({
+    getDashboardToken: () => dashboardToken,
+    getSessionSecret: () => sessionSecret,
+    getOidcClientSecret: () => oidcClientSecret,
+    getPublicUrl: () => configStore.getPublicUrl() || publicUrl,
+    whois: (options as NodeRuntimeOptions & { authWhois?: TailscaleWhois }).authWhois,
+    log,
+  });
 
   // #338 (v0.9.0 Hermes parity): one-shot orphan/stale checkpoint sweep at
   // startup. Reads the known session ids out of the live store so anything
@@ -551,9 +579,14 @@ export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
     // unavailable on Node, so this is the only route for live events on
     // the Node host.
     wsManager,
+    // Identity/session layer. Hosts can wire a Tailscale LocalAPI whois via
+    // `auth.setWhois(fn)` after construction.
+    auth,
     fetch: createRuntimeRouteHandler({
       options,
       runtimeEnv,
+      auth,
+      embeddedMcpOwnerCapability,
       dashboardTokenReady: () => dashboardTokenReady,
       dashboardToken: () => dashboardToken,
       secretLoadError: () => secretLoadError,
