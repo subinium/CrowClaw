@@ -21,6 +21,7 @@
 
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, state, query } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 import { api } from '../lib/api.js';
 import {
   aggregateResults,
@@ -83,6 +84,8 @@ const PALETTE_ONLY_ACTIONS: ActionLike[] = [
   { id: 'toggle-scheduler', label: 'Toggle scheduler',  hint: 'Pause or resume background jobs' },
   { id: 'switch-persona',   label: 'Switch persona',    hint: 'Pick a different agent persona' },
   { id: 'switch-preset',    label: 'Switch preset',     hint: 'Apply a config preset' },
+  { id: 'goto-design',      label: 'Open design system', hint: 'Tokens and component reference' },
+  { id: 'toggle-theme',     label: 'Toggle light/dark theme', hint: 'Switch the dashboard color scheme' },
 ];
 
 // Lazy getter so the SHORTCUTS import is dereferenced AFTER both modules have
@@ -125,7 +128,7 @@ const SOURCE_LABEL: Record<CommandSource, string> = {
 
 @customElement('crowclaw-command-palette')
 export class CrowClawCommandPalette extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: contents;
       font-family: var(--font-sans);
@@ -164,6 +167,7 @@ export class CrowClawCommandPalette extends LitElement {
       padding: var(--sp-4) var(--sp-5);
       border-bottom: 1px solid var(--border);
     }
+    .input-wrap:focus-within { box-shadow: inset 0 -2px 0 var(--accent); }
 
     .input-icon {
       color: var(--text-muted);
@@ -302,7 +306,7 @@ export class CrowClawCommandPalette extends LitElement {
       flex-shrink: 0;
     }
     .footer .grp { display: inline-flex; align-items: center; gap: var(--sp-1); }
-  `;
+  `];
 
   /** External "is open?" flag — read by `keyboard.ts` to toggle. */
   @state() open = false;
