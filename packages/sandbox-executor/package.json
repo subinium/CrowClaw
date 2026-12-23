@@ -21,6 +21,14 @@
     "@crowclaw/core": "0.9.0",
     "@crowclaw/tools": "0.9.0"
   },
+  "peerDependencies": {
+    "playwright": "^1.40.0"
+  },
+  "peerDependenciesMeta": {
+    "playwright": {
+      "optional": true
+    }
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/subinium/CrowClaw.git",

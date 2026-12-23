@@ -7,7 +7,8 @@ import { homedir } from 'node:os';
 import { resolveTailnetBindHost, runTailnetCommand, runTailnetDoctorChecks } from './commands/tailnet.js';
 import type { TailnetDoctorOptions } from './commands/tailnet.js';
 import type { NodeRuntimeOptions } from '@crowclaw/runtime-node';
-import { GatewayRunner, type GatewayStatus } from '@crowclaw/gateway';
+// Type-only: the gateway barrel is loaded on demand in autoStartGateway().
+import type { GatewayRunner, GatewayStatus } from '@crowclaw/gateway';
 
 const CLI_VERSION: string = (() => {
   try {
@@ -77,6 +78,7 @@ async function autoStartGateway(onMessage?: (msg: import('@crowclaw/gateway').No
   const platforms = await resolveGatewayTokens();
   if (platforms.length === 0) return [];
 
+  const { GatewayRunner } = await import('@crowclaw/gateway');
   const runner = new GatewayRunner({
     platforms,
     onMessage,
@@ -4068,66 +4070,10 @@ export const cliPackage = {
 // ---------------------------------------------------------------------------
 // v0.8.0 Hermes parity (#240) — `crowclaw skill install|publish` registration
 // ---------------------------------------------------------------------------
-// Append-only block: do not move handlers above this line. Keeps the diff
-// surface in index.ts minimal so other concurrent v0.8.0 work doesn't merge-
-// conflict on the CLI dispatch table.
-
-export { skillInstall } from './commands/skill-install.js';
-export type { SkillInstallOptions, SkillInstallResult } from './commands/skill-install.js';
-export { skillPublish } from './commands/skill-publish.js';
-export type { SkillPublishOptions, SkillPublishResult } from './commands/skill-publish.js';
-
-// ---------------------------------------------------------------------------
-// v0.9.0 Hermes parity — CLI surfaces for #297 #332 #333.
-// ---------------------------------------------------------------------------
-
-export { runOneshot } from './commands/oneshot.js';
-export type { OneshotOptions, OneshotResult } from './commands/oneshot.js';
-
-export {
-  runUpdateCheck,
-  runUpdateBackup,
-  formatUpdateCheck,
-  formatUpdateBackup,
-  compareSemver,
-} from './commands/update.js';
-export type {
-  UpdateCheckOptions,
-  UpdateCheckResult,
-  UpdateBackupOptions,
-  UpdateBackupResult,
-} from './commands/update.js';
-
-export {
-  skillsInstallFromUrl,
-  reloadSkills,
-  formatReloadSkillsResult,
-  BUNDLED_SKILL_SLUGS,
-} from './commands/skills.js';
-export type {
-  SkillsInstallOptions,
-  SkillsInstallResult,
-  ReloadSkillsResult,
-} from './commands/skills.js';
-
-export {
-  runFixPerms,
-  formatFixPermsResult,
-  checkSecretPerms,
-  SECRET_FILE_BASENAMES,
-} from './commands/doctor.js';
-export type {
-  FixPermsOptions,
-  FixPermsResult,
-  CheckSecretPermsOptions,
-  CheckSecretPermsResult,
-} from './commands/doctor.js';
-
-export { writeSecretAtomic } from './commands/secret-write.js';
-export type { WriteSecretAtomicOptions } from './commands/secret-write.js';
-
-import { skillInstall as _skillInstall } from './commands/skill-install.js';
-import { skillPublish as _skillPublish } from './commands/skill-publish.js';
+// The command-module re-exports (skillInstall, runOneshot, ...) live in
+// ./lib.ts, the package entry. This file is also the `crowclaw` bin, and
+// re-exporting them here made every CLI run, including --help, load the
+// @crowclaw/core barrel through skill-install/skills.
 
 export async function runSkillSubcommand(
   sub: string,
@@ -4142,7 +4088,8 @@ export async function runSkillSubcommand(
         process.exitCode = 1;
         return;
       }
-      const result = await _skillInstall(source);
+      const { skillInstall } = await import('./commands/skill-install.js');
+      const result = await skillInstall(source);
       if (!result.ok) {
         stdout.write(`error: ${result.error ?? 'install failed'}\n`);
         process.exitCode = 1;
@@ -4156,7 +4103,8 @@ export async function runSkillSubcommand(
         process.exitCode = 1;
         return;
       }
-      const result = await _skillPublish(slug, { dryRun: opts.dryRun });
+      const { skillPublish } = await import('./commands/skill-publish.js');
+      const result = await skillPublish(slug, { dryRun: opts.dryRun });
       if (!result.ok) {
         stdout.write(`error: ${result.error ?? 'publish failed'}\n`);
         process.exitCode = 1;

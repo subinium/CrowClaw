@@ -11,6 +11,15 @@
     },
     {
       "path": "../learning"
+    },
+    {
+      "path": "../core"
+    },
+    {
+      "path": "../gateway"
+    },
+    {
+      "path": "../mcp"
     }
   ],
   "include": ["src/**/*.ts"]

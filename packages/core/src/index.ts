@@ -3346,6 +3346,10 @@ export {
   isPrivateIpAddress,
   validateFetchUrl,
   resolveAndValidateUrl,
+  // v0.10.0 — shared IP literal parsers (runtime-node trusted-proxy CIDRs).
+  ipv4ToInt,
+  expandIpv6,
+  ipv6ToBigInt,
   scanForInjection,
   sanitizeText,
   redactPII,
