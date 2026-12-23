@@ -306,7 +306,9 @@ describe('runtime code exec routes', () => {
     const spawned = await runtime.fetch(new Request(localRoute(routePaths.code.bridgeSpawn), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ sessionId: 'bridge-process-1', maxToolCalls: 2, idleTimeoutMs: 5000 })
+      // v0.10.0: socket tool calls now count against maxToolCalls, and this
+      // test issues ~20 of them.
+      body: JSON.stringify({ sessionId: 'bridge-process-1', maxToolCalls: 64, idleTimeoutMs: 5000 })
     }));
     const spawnedPayload = await spawned.json() as {
       ok: boolean;
