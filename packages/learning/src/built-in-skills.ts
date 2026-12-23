@@ -1,6 +1,9 @@
 import type { StoredSkillDraft, SkillStore } from './index.js';
 
-const BUILT_IN_SKILLS: Omit<StoredSkillDraft, 'id' | 'createdAt' | 'updatedAt'>[] = [
+// v0.10.0: a function rather than a module-level array, so the ~50 KB of
+// skill text is only materialised when a runtime asks for it (not on every
+// import of @crowclaw/learning). Each call also returns fresh nested arrays.
+const builtInSkillDefinitions = (): Omit<StoredSkillDraft, 'id' | 'createdAt' | 'updatedAt'>[] => [
   {
     slug: 'git-commit-workflow',
     title: 'Git Commit Workflow',
@@ -1161,7 +1164,7 @@ const BUILT_IN_SKILLS: Omit<StoredSkillDraft, 'id' | 'createdAt' | 'updatedAt'>[
 
 export function getBuiltInSkills(): StoredSkillDraft[] {
   const now = new Date().toISOString();
-  return BUILT_IN_SKILLS.map((skill) => ({
+  return builtInSkillDefinitions().map((skill) => ({
     ...skill,
     id: `builtin-${skill.slug}`,
     createdAt: now,
