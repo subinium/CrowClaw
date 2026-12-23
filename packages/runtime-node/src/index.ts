@@ -29,7 +29,7 @@ import { resolveProviderFromConfig } from './provider-factory.js';
 import { createDefaultSecretChain } from './secret-loader.js';
 import { SessionController } from './session-controller.js';
 import { WebSocketManager } from './websocket.js';
-import { createEmbeddedProtocolServers } from './mcp-acp-embed.js';
+import type { createEmbeddedProtocolServers } from './mcp-acp-embed.js';
 import { createGatewayActivityLog, createGatewayAccessController, createGatewayDelivery } from './gateway-wiring.js';
 import { createAgentBootstrap, isInProgressCheckpoint } from './agent-bootstrap.js';
 import {
@@ -443,14 +443,28 @@ export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
   // "legacy mode" where every caller is treated as owner — any unauthenticated
   // POST to /api/mcp/server/request could invoke `crowclaw.chat`.
   const embeddedMcpOwnerToken = (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process?.env?.CROWCLAW_DASHBOARD_TOKEN;
-  const { embeddedMcpServer, embeddedAcpServer } = createEmbeddedProtocolServers({
+  // v0.10.0: the embedded protocol servers (and @crowclaw/mcp-server +
+  // @crowclaw/acp) load on the first /api/mcp/server or /api/acp request
+  // instead of at startup. The facades below expose the methods the routes use.
+  type EmbeddedServers = ReturnType<typeof createEmbeddedProtocolServers>;
+  let embeddedServers: Promise<EmbeddedServers> | undefined;
+  const loadEmbeddedServers = (): Promise<EmbeddedServers> => (embeddedServers ??= import('./mcp-acp-embed.js').then((m) => m.createEmbeddedProtocolServers({
     run: async (input) => runConfiguredAgent({ ...input, systemPrompt: input.systemPrompt ?? '' }),
     agentId: options.agentId ?? 'crowclaw-mcp-server',
     version,
     ownerToken: embeddedMcpOwnerToken,
     sessionStore: store,
     toolCatalog: tools,
-  });
+  })));
+  const embeddedMcpServer = {
+    getVisibleTools: async (callerToken?: string) => (await loadEmbeddedServers()).embeddedMcpServer.getVisibleTools(callerToken),
+    handleRequest: async (request: Parameters<EmbeddedServers['embeddedMcpServer']['handleRequest']>[0]) =>
+      (await loadEmbeddedServers()).embeddedMcpServer.handleRequest(request),
+  };
+  const embeddedAcpServer = {
+    handleRequest: async (request: Parameters<EmbeddedServers['embeddedAcpServer']['handleRequest']>[0]) =>
+      (await loadEmbeddedServers()).embeddedAcpServer.handleRequest(request),
+  };
 
   const { getGatewayAccessPolicy, enforceGatewayAccess } = createGatewayAccessController({
     configStore,

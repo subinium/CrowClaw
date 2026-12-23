@@ -85,7 +85,7 @@ import { InMemorySessionStore } from '@crowclaw/storage';
 import { listToolsetPresets } from '@crowclaw/tools';
 import { createScheduledAgentJob } from '@crowclaw/scheduler';
 import { pruneDeadBridgeProcesses } from './bridge-process.js';
-import { handleCodeBridgeRoutes } from './bridge-routes.js';
+import type { HandleCodeBridgeRoutesOptions } from './bridge-routes.js';
 import { serveDashboardHtml } from './dashboard-asset.js';
 // Shared strict IP literal parsers (deduplicated into core in v0.10.0).
 import { ipv4ToInt, ipv6ToBigInt } from '@crowclaw/core';
@@ -179,6 +179,18 @@ export function isLocalOperatorBypassRoute(pathname: string, method: string): bo
   return pathname.startsWith('/api/skills')
     || pathname.startsWith('/api/agent/')
     || pathname.startsWith('/api/toolset/');
+}
+
+// v0.10.0: code-bridge routes pull in @crowclaw/sandbox-executor and the
+// child-process plumbing (~30 ms of startup); load them on the first
+// /api/code, /api/node/exec or /api/python/exec request.
+let bridgeRoutesModule: Promise<typeof import('./bridge-routes.js')> | undefined;
+function loadBridgeRoutes(): Promise<typeof import('./bridge-routes.js')> {
+  return (bridgeRoutesModule ??= import('./bridge-routes.js'));
+}
+
+function isCodeBridgePath(pathname: string): boolean {
+  return pathname.startsWith('/api/code/') || pathname === routePaths.code.nodeExec || pathname === routePaths.code.pythonExec;
 }
 
 export type CidrMatcher = (ip: string) => boolean;
@@ -3210,14 +3222,21 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
         }));
       }
 
-      const codeBridgeResponse = await handleCodeBridgeRoutes(request, url, {
-        agentId: options.agentId,
-        codeBridgeSessions,
-        bridgeProcesses,
-        tools
-      });
-      if (codeBridgeResponse) {
-        return codeBridgeResponse;
+      if (isCodeBridgePath(url.pathname)) {
+        const { handleCodeBridgeRoutes } = await loadBridgeRoutes();
+        const codeBridgeResponse = await handleCodeBridgeRoutes(request, url, {
+          agentId: options.agentId,
+          codeBridgeSessions,
+          bridgeProcesses,
+          tools
+        } satisfies HandleCodeBridgeRoutesOptions);
+        if (codeBridgeResponse) {
+          return codeBridgeResponse;
+        }
+      } else {
+        // handleCodeBridgeRoutes used to run (and prune) on every request
+        // that reached this point; keep the pruning without loading it.
+        pruneStaleBridgeSessions(codeBridgeSessions);
       }
 
       if (request.method === 'GET' && url.pathname === '/api/browser/session') {
@@ -3630,7 +3649,8 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
             name: options.agentId ?? 'crowclaw-mcp-server',
             version,
           },
-          tools: embeddedMcpServer.getVisibleTools(callerToken)
+          // Lazily-created embedded server (v0.10.0): the facade is async.
+          tools: await embeddedMcpServer.getVisibleTools(callerToken)
         });
       }
 
