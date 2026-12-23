@@ -24,9 +24,10 @@ export function createRuntimeShutdown(ctx: {
 }): (timeoutMs?: number) => Promise<{ ssEClosed: number; learningAwaited: number; learningPending: number; debouncerFlushed: number }> {
   return async function shutdown(timeoutMs: number = 5_000) {
     const ssEClosed = ctx.sseSubscribers.size;
-    for (const sub of ctx.sseSubscribers) {
+    // Snapshot: a subscriber's unsubscribe may remove itself from the set.
+    for (const sub of [...ctx.sseSubscribers]) {
       clearInterval(sub.heartbeat);
-      sub.unsubscribe();
+      try { sub.unsubscribe(); } catch {}
       try { sub.controller.close(); } catch {}
     }
     ctx.sseSubscribers.clear();

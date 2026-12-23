@@ -29,8 +29,9 @@ import path from 'node:path';
 import { matchSkillManifests, parseSkillFile } from '../packages/core/src/skill-manifest.js';
 
 const REPO_ROOT = path.resolve(__dirname, '..');
-const EVENT_BUS_SRC = readFileSync(
-  path.join(REPO_ROOT, 'packages/runtime-node/src/event-bus.ts'),
+// RuntimeEventType is derived from the shared kernel's Topics map.
+const KERNEL_SRC = readFileSync(
+  path.join(REPO_ROOT, 'packages/shared/src/kernel.ts'),
   'utf-8',
 );
 const ROUTE_HANDLERS_SRC = readFileSync(
@@ -81,8 +82,8 @@ tools:
 // ---------------------------------------------------------------------------
 
 describe('v0.8.4 #181 — runtime EventBus union extension', () => {
-  it('event-bus.ts includes skill:matched in RuntimeEventType', () => {
-    expect(EVENT_BUS_SRC).toContain("'skill:matched'");
+  it('kernel Topics (RuntimeEventType) includes skill:matched', () => {
+    expect(KERNEL_SRC).toContain("'skill:matched'");
   });
 });
 
