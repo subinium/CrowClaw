@@ -90,6 +90,7 @@ export {
 } from './route-handlers.js';
 export { FeedbackLedger, GatewayDebouncer } from './runtime-support.js';
 export type { FeedbackEntry, NodeRuntimeOptions, SseSubscriber } from './runtime-support.js';
+export * from './tailscale.js';
 
 export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
   const store = options.sessionStore ?? new InMemorySessionStore();

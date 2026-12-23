@@ -1,0 +1,101 @@
+# CrowClaw behind a Tailscale sidecar (tailnet-only HTTPS, no public ports).
+#
+#   cd deploy/tailscale
+#   export TS_AUTHKEY=tskey-auth-...            # or an OAuth client secret (tskey-client-...)
+#   export CROWCLAW_DASHBOARD_TOKEN="$(openssl rand -base64 32)"
+#   docker compose -f docker-compose.tailscale.yml up -d
+#
+# The tailscale container owns the network namespace; crowclaw joins it with
+# `network_mode: service:tailscale`, so CrowClaw binds 127.0.0.1 and only
+# tailscaled (via serve.json) can reach it. The dashboard is then served at
+# https://crowclaw.<tailnet>.ts.net with a MagicDNS certificate.
+#
+# Requirements: MagicDNS and HTTPS Certificates enabled for the tailnet, and a
+# tagOwners entry for tag:crowclaw (see docs/deployment-tailscale.md).
+
+services:
+  tailscale:
+    image: tailscale/tailscale:stable   # pin a version (e.g. v1.96.4) for reproducible deploys
+    hostname: crowclaw
+    restart: unless-stopped
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:?set TS_AUTHKEY}
+      TS_HOSTNAME: crowclaw
+      # OAuth client secrets require tags; auth keys may carry them already.
+      TS_EXTRA_ARGS: --advertise-tags=tag:crowclaw
+      # Persist node identity so restarts do not create new machines.
+      TS_STATE_DIR: /var/lib/tailscale
+      # containerboot applies (and watches) this serve config; ${TS_CERT_DOMAIN}
+      # is substituted with the node's MagicDNS name.
+      TS_SERVE_CONFIG: /config/serve.json
+      # Shared with crowclaw so `crowclaw tailnet status` / whois work inside it.
+      TS_SOCKET: /var/run/tailscale/tailscaled.sock
+      # Userspace networking needs no NET_ADMIN or /dev/net/tun. Switch to
+      # kernel mode (TS_USERSPACE=false + the commented lines below) only if
+      # the agent must make outbound calls to other tailnet hosts.
+      TS_USERSPACE: "true"
+    # cap_add: [NET_ADMIN]
+    # devices: ["/dev/net/tun:/dev/net/tun"]
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - tailscale-sock:/var/run/tailscale
+      - ./serve.json:/config/serve.json:ro
+
+  crowclaw:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: crowclaw:local
+    restart: unless-stopped
+    network_mode: service:tailscale
+    depends_on:
+      - tailscale
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    environment:
+      NODE_ENV: production
+      PORT: "8787"
+      # scripts/docker-serve.mjs binds HOST (default 0.0.0.0). Loopback is
+      # enough here because tailscaled shares this network namespace.
+      HOST: 127.0.0.1
+      CROWCLAW_DATA_DIR: /data
+      # tailscaled proxies every request from loopback; keep app auth on.
+      CROWCLAW_DASHBOARD_TOKEN: ${CROWCLAW_DASHBOARD_TOKEN:?set CROWCLAW_DASHBOARD_TOKEN}
+      # Trust Tailscale-User-* identity headers from serve (see docs/auth-sso.md).
+      CROWCLAW_AUTH_TAILSCALE: ${CROWCLAW_AUTH_TAILSCALE:-0}
+      # Only tailscaled (loopback) may set X-Forwarded-For. Also enable
+      # trustProxy once via POST /api/config/remote-access.
+      CROWCLAW_TRUSTED_PROXIES: 127.0.0.1,::1
+      CROWCLAW_TAILSCALE_SOCKET: /var/run/tailscale/tailscaled.sock
+      CROWCLAW_PUBLIC_URL: ${CROWCLAW_PUBLIC_URL:-}
+      CROWCLAW_API_KEY: ${CROWCLAW_API_KEY:-}
+      CROWCLAW_PROVIDER: ${CROWCLAW_PROVIDER:-openai}
+      CROWCLAW_BASE_URL: ${CROWCLAW_BASE_URL:-https://api.openai.com/v1}
+      CROWCLAW_MODEL: ${CROWCLAW_MODEL:-gpt-4o}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    volumes:
+      - crowclaw-data:/data
+      - tailscale-sock:/var/run/tailscale
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8787/healthz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+volumes:
+  tailscale-state:
+  tailscale-sock:
+  crowclaw-data:
