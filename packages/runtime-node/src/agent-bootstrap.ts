@@ -9,6 +9,7 @@ import {
   type ContextEngineResult,
   type ParsedSkillFile,
   type ProviderAdapter,
+  type ProviderRequest,
   type SessionCheckpoint,
   type ToolCatalog,
   type ToolDefinition,
@@ -22,7 +23,8 @@ import { isModelOverridable } from '@crowclaw/providers';
 import { InMemorySessionStore, type MessageStore as MessageStoreInterface } from '@crowclaw/storage';
 import { ToolRegistry } from '@crowclaw/tools';
 import { createProviderFromSlot } from './provider-factory.js';
-import type { RuntimeConfigStore } from './config-store.js';
+import type { ConfigPreset, ProviderConfig, ProviderSlot, RuntimeConfigStore } from './config-store.js';
+import { effectiveFallbackChain, findCustomToolset, FALLBACK_SLOT_NAMES } from './harness.js';
 import type { EventBus } from './event-bus.js';
 import type { FeedbackLedger } from './runtime-support.js';
 import type { Logger } from './logger.js';
@@ -102,6 +104,41 @@ export interface AgentBootstrapContext {
   setActiveUsageSessionId: (sessionId: string | null) => void;
 }
 
+/**
+ * Wrap a provider so every request carries the harness generation settings
+ * unless the caller already set them. A Proxy keeps duck-typed capabilities
+ * (generateStream, getModel, getToolUseGuidance, ...) visible to the agent
+ * loop; withModel() results are wrapped too so model overrides keep them.
+ */
+export function withGenerationDefaults(
+  provider: ProviderAdapter,
+  defaults: { temperature?: number; maxTokens?: number },
+): ProviderAdapter {
+  if (defaults.temperature === undefined && defaults.maxTokens === undefined) return provider;
+  const apply = (request: ProviderRequest): ProviderRequest => ({
+    ...request,
+    ...(request.temperature === undefined && defaults.temperature !== undefined ? { temperature: defaults.temperature } : {}),
+    ...(request.maxTokens === undefined && defaults.maxTokens !== undefined ? { maxTokens: defaults.maxTokens } : {}),
+  });
+  return new Proxy(provider, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target) as unknown;
+      if (typeof value !== 'function') return value;
+      if (prop === 'generate' || prop === 'generateStream') {
+        return (request: ProviderRequest) => (value as (r: ProviderRequest) => unknown).call(target, apply(request));
+      }
+      if (prop === 'withModel') {
+        return (model: string) => withGenerationDefaults((value as (m: string) => ProviderAdapter).call(target, model), defaults);
+      }
+      return (value as (...args: unknown[]) => unknown).bind(target);
+    },
+  });
+}
+
+function readProcessEnv(name: string): string | undefined {
+  return (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process?.env?.[name];
+}
+
 export function isInProgressCheckpoint(checkpoint: SessionCheckpoint): boolean {
   const metadata = checkpoint.metadata as SessionCheckpoint['metadata'] & { status?: string; checkpointStatus?: string };
   return metadata.status === 'in_progress' ||
@@ -110,6 +147,12 @@ export function isInProgressCheckpoint(checkpoint: SessionCheckpoint): boolean {
 }
 
 export function createAgentBootstrap(ctx: AgentBootstrapContext) {
+  let approvalWarning: 'ignored' | 'honored' | null = null;
+
+  function getActiveConfigPreset(): ConfigPreset | null {
+    return ctx.configStore.getActiveConfigPreset();
+  }
+
   function buildConfiguredSkillManifests(overrides?: ExecutionOverrides): ParsedSkillFile[] {
     let skills = ctx.skillRegistry.resolve()
       .filter((skill) => ctx.configStore.isSkillEnabled(skill.manifest.name));
@@ -119,12 +162,44 @@ export function createAgentBootstrap(ctx: AgentBootstrapContext) {
       skills = skills.filter((s) => allowed.has(s.manifest.name));
     }
 
-    return skills;
+    // Harness ordering hints: filterAndBudgetSkills sorts by always, pinned,
+    // priority rank, then name, which decides who survives the token budget.
+    const harness = ctx.configStore.getHarnessSettings();
+    const pinned = new Set(harness.pinnedSkills ?? []);
+    const ranks = harness.skillPriority ?? {};
+    if (pinned.size === 0 && Object.keys(ranks).length === 0) return skills;
+    return skills.map((skill) => {
+      const name = skill.manifest.name;
+      const rank = ranks[name];
+      if (!pinned.has(name) && rank === undefined) return skill;
+      return {
+        ...skill,
+        manifest: {
+          ...skill.manifest,
+          ...(pinned.has(name) ? { pinned: true } : {}),
+          ...(rank !== undefined ? { priority: rank } : {}),
+        },
+      };
+    });
   }
 
   function buildConfiguredToolRegistry(overrides?: ExecutionOverrides): ToolRegistry {
     const activeToolset = overrides?.toolsetPreset ?? ctx.configStore.getActiveToolset();
     const disabledTools = new Set(ctx.configStore.getDisabledTools());
+    // Tools named by the active config preset are added on top of the toolset.
+    const presetTools = overrides?.toolsetPreset ? [] : (getActiveConfigPreset()?.tools ?? []);
+
+    const customToolset = findCustomToolset(ctx.configStore.getHarnessSettings(), activeToolset);
+    if (customToolset) {
+      // Register in the user's order: it is the order the provider sees.
+      const filtered = new ToolRegistry();
+      for (const name of [...customToolset.tools, ...presetTools]) {
+        if (disabledTools.has(name) || filtered.get(name)) continue;
+        const definition = ctx.tools.get(name);
+        if (definition) filtered.register(definition);
+      }
+      return filtered;
+    }
 
     if (!activeToolset) {
       if (disabledTools.size === 0) {
@@ -155,7 +230,7 @@ export function createAgentBootstrap(ctx: AgentBootstrapContext) {
 
     const filtered = new ToolRegistry();
     for (const manifest of ctx.tools.list()) {
-      if (!preset.toolNames.includes(manifest.name)) continue;
+      if (!preset.toolNames.includes(manifest.name) && !presetTools.includes(manifest.name)) continue;
       if (disabledTools.has(manifest.name)) continue;
       const definition = ctx.tools.get(manifest.name);
       if (definition) filtered.register(definition);
@@ -191,15 +266,117 @@ export function createAgentBootstrap(ctx: AgentBootstrapContext) {
     };
   }
 
+  /**
+   * Model precedence: explicit request override > active config preset model
+   * > harness primary model override > provider default.
+   */
+  function resolveModelOverride(overrides?: ExecutionOverrides): string | undefined {
+    return overrides?.model
+      ?? getActiveConfigPreset()?.model
+      ?? ctx.configStore.getHarnessSettings().primaryModel
+      ?? undefined;
+  }
+
   function resolveProvider(overrides?: ExecutionOverrides): ProviderAdapter {
     const provider = ctx.provider();
-    if (overrides?.model) {
+    const model = resolveModelOverride(overrides);
+    if (model) {
       if (isModelOverridable(provider)) {
-        return provider.withModel(overrides.model);
+        return provider.withModel(model);
       }
-      ctx.log.warn('Model override requested but provider does not support withModel()', { requestedModel: overrides.model });
+      ctx.log.warn('Model override requested but provider does not support withModel()', { requestedModel: model });
     }
     return provider;
+  }
+
+  /**
+   * Turn the harness fallback chain into providers, in order. Entries are
+   * provider slot names, `provider:model` specs, or bare model ids (run on the
+   * primary provider's credentials via withModel). Unusable entries are
+   * skipped with a warning instead of failing the turn.
+   */
+  function buildFallbackProviders(providerCfg: ProviderConfig | null): { providers: ProviderAdapter[]; names: string[] } {
+    const chain = effectiveFallbackChain(ctx.configStore.getHarnessSettings(), providerCfg);
+    const providers: ProviderAdapter[] = [];
+    const names: string[] = [];
+    const primary = ctx.provider();
+    const primaryType = providerCfg?.primary?.provider;
+    for (const entry of chain) {
+      try {
+        if ((FALLBACK_SLOT_NAMES as readonly string[]).includes(entry)) {
+          const slot = providerCfg?.[entry as keyof ProviderConfig] as ProviderSlot | undefined;
+          if (!slot) {
+            ctx.log.warn('Fallback chain entry skipped: provider slot not configured', { entry });
+            continue;
+          }
+          providers.push(createProviderFromSlot(slot));
+          names.push(slot.provider);
+          continue;
+        }
+        const colon = entry.indexOf(':');
+        const prefix = colon > 0 ? entry.slice(0, colon) : '';
+        const knownPrefix = ['openai', 'anthropic', 'openrouter', 'google', 'custom'].includes(prefix);
+        const model = knownPrefix ? entry.slice(colon + 1) : entry;
+        if (!knownPrefix || prefix === primaryType) {
+          if (!isModelOverridable(primary)) {
+            ctx.log.warn('Fallback chain entry skipped: primary provider cannot switch models', { entry });
+            continue;
+          }
+          providers.push(primary.withModel(model));
+          names.push(primaryType ?? 'primary');
+          continue;
+        }
+        // Different provider family: reuse credentials from any configured
+        // slot of that family; without one the call fails and the loop moves on.
+        const sameFamily = (['primary', ...FALLBACK_SLOT_NAMES] as Array<keyof ProviderConfig>)
+          .map((key) => providerCfg?.[key] as ProviderSlot | undefined)
+          .find((slot) => slot?.provider === prefix && (slot.apiKey || slot.baseUrl));
+        providers.push(createProviderFromSlot({
+          name: entry,
+          provider: prefix,
+          model,
+          ...(sameFamily?.apiKey ? { apiKey: sameFamily.apiKey } : {}),
+          ...(sameFamily?.baseUrl ? { baseUrl: sameFamily.baseUrl } : {}),
+        }));
+        names.push(prefix);
+      } catch (err: unknown) {
+        ctx.log.warn('Fallback chain entry skipped', { entry, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    return { providers, names };
+  }
+
+  /**
+   * Dangerous-tool approval stays on unless the operator both turns it off in
+   * the agent config AND starts the runtime with CROWCLAW_ALLOW_UNGATED_TOOLS=1,
+   * so a dashboard toggle alone can never silently remove the gate.
+   */
+  function resolveApprovalRequirement(): boolean {
+    if (ctx.configStore.getAgentConfig().requireApprovalForDangerousTools !== false) return true;
+    const optIn = readProcessEnv('CROWCLAW_ALLOW_UNGATED_TOOLS');
+    if (optIn === '1' || optIn === 'true') {
+      if (approvalWarning !== 'honored') {
+        approvalWarning = 'honored';
+        ctx.log.warn('Dangerous-tool approval disabled by agent config (CROWCLAW_ALLOW_UNGATED_TOOLS=1)', { component: 'security' });
+      }
+      return false;
+    }
+    if (approvalWarning !== 'ignored') {
+      approvalWarning = 'ignored';
+      ctx.log.warn('requireApprovalForDangerousTools=false ignored; set CROWCLAW_ALLOW_UNGATED_TOOLS=1 to honor it', { component: 'security' });
+    }
+    return true;
+  }
+
+  /** `system` prompt section: identity name + system prompt + active preset append. */
+  function buildHarnessSystemPrompt(): string | undefined {
+    const agentConfig = ctx.configStore.getAgentConfig();
+    const parts = [
+      agentConfig.name?.trim() ? `Your name is ${agentConfig.name.trim()}.` : null,
+      agentConfig.systemPrompt?.trim() || null,
+      getActiveConfigPreset()?.systemPromptAppend?.trim() || null,
+    ].filter((part): part is string => !!part);
+    return parts.length > 0 ? parts.join('\n\n') : undefined;
   }
 
   function defaultApprovalDecider(tool: { manifest: { dangerLevel?: string } }): Promise<boolean> {
@@ -274,28 +451,32 @@ export function createAgentBootstrap(ctx: AgentBootstrapContext) {
       ctx.getPersonaPrompt()
     );
     const providerCfg = ctx.configStore.getProviderConfig();
-    const fallbackProviders: ProviderAdapter[] = [];
-    let compressionProvider: ProviderAdapter | undefined;
+    const agentConfig = ctx.configStore.getAgentConfig();
+    const harness = ctx.configStore.getHarnessSettings();
+    const generation = { temperature: agentConfig.temperature, maxTokens: agentConfig.maxTokens };
+    const fallback = buildFallbackProviders(providerCfg);
+    const fallbackProviders = fallback.providers.map((p) => withGenerationDefaults(p, generation));
+    // Compression keeps provider defaults: a low output cap would truncate summaries.
+    const compressionProvider = providerCfg?.compression ? createProviderFromSlot(providerCfg.compression) : undefined;
+    const harnessSystemPrompt = buildHarnessSystemPrompt();
 
-    if (providerCfg) {
-      if (providerCfg.fallback) {
-        fallbackProviders.push(createProviderFromSlot(providerCfg.fallback));
-      }
-      if (providerCfg.compression) {
-        compressionProvider = createProviderFromSlot(providerCfg.compression);
-      }
-    }
-
-    return new AgentLoop(resolveProvider(overrides), instrumentToolRegistry(buildConfiguredToolRegistry(overrides)), ctx.store, {
+    return new AgentLoop(withGenerationDefaults(resolveProvider(overrides), generation), instrumentToolRegistry(buildConfiguredToolRegistry(overrides)), ctx.store, {
       plugins: ctx.plugins as never,
       runtimeName: 'node',
       skills: buildConfiguredSkillManifests(overrides),
       agentPreset: resolveConfiguredAgentPreset(overrides),
       personaPrompt: activePersonaPrompt,
+      ...(harnessSystemPrompt || harness.promptSections
+        ? { prompt: { systemPrompt: harnessSystemPrompt, sections: harness.promptSections } }
+        : {}),
       usageTracker: ctx.usageTracker as never,
       checkpointStore: ctx.checkpointStore,
       autoCheckpoint: ctx.options.autoCheckpoint ?? false,
-      requireApprovalForDangerousTools: true,
+      maxToolIterations: agentConfig.maxToolIterations,
+      concurrentToolCalls: agentConfig.concurrentToolCalls,
+      synthesizeOnExhaustion: agentConfig.synthesizeOnExhaustion,
+      maxToolResultLength: agentConfig.maxToolResultLength,
+      requireApprovalForDangerousTools: resolveApprovalRequirement(),
       approvalDecider: defaultApprovalDecider,
       securityAuditLog: ctx.securityAuditLog as never,
       eventBus: ctx.eventBus,
@@ -306,7 +487,7 @@ export function createAgentBootstrap(ctx: AgentBootstrapContext) {
         scanCommands: ctx.configStore.getSecurityPolicy().scanCommands,
         blockDangerousCommands: ctx.configStore.getSecurityPolicy().blockDangerousCommands,
       },
-      ...(fallbackProviders.length > 0 ? { fallbackProviders } : {}),
+      ...(fallbackProviders.length > 0 ? { fallbackProviders, fallbackProviderNames: fallback.names } : {}),
       ...(compressionProvider ? { compressionProvider } : {}),
     });
   }
@@ -411,7 +592,8 @@ export function createAgentBootstrap(ctx: AgentBootstrapContext) {
     });
 
     const providerCfg = ctx.configStore.getProviderConfig();
-    if (providerCfg?.fast && !overrides?.model) {
+    // The complexity router only picks a model when nothing else pinned one.
+    if (providerCfg?.fast && !resolveModelOverride(overrides)) {
       const complexity = scoreComplexity(input.userMessage, buildConfiguredToolRegistry(overrides).list().length);
       const selectedModel = selectModelForComplexity(complexity, providerCfg.primary.model, providerCfg.fast.model);
       if (selectedModel !== providerCfg.primary.model) {
@@ -421,11 +603,16 @@ export function createAgentBootstrap(ctx: AgentBootstrapContext) {
 
     const turnStartedAt = new Date().toISOString();
     ctx.setActiveUsageSessionId(input.sessionId);
+    // An operator system prompt replaces the per-entrypoint default prompt
+    // (it renders in the `system` section); AgentLoop still appends its
+    // safety notices to the now-empty base section.
+    const hasOperatorPrompt = !!ctx.configStore.getAgentConfig().systemPrompt?.trim();
     let result: Awaited<ReturnType<AgentLoop['run']>>;
     try {
       result = await createConfiguredAgent(overrides, input.locale).run({
         agentId: ctx.options.agentId ?? 'crowclaw',
         ...input,
+        ...(hasOperatorPrompt ? { systemPrompt: '' } : {}),
         memories,
       });
     } finally {

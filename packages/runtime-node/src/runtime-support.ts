@@ -1,6 +1,6 @@
 import type { CheckpointStore, CheckpointTrigger, DetailedUsageTracker, ProviderAdapter, SessionState, SkillFileSystem, SupportedLocale } from '@crowclaw/core';
 import type { InMemoryGatewayIdempotencyStore } from '@crowclaw/gateway';
-import type { InMemorySkillStore } from '@crowclaw/learning';
+import type { SkillStore } from '@crowclaw/learning';
 import type { McpClient } from '@crowclaw/mcp';
 import type { MemoryProvider } from '@crowclaw/memory';
 import type { PluginManager } from '@crowclaw/plugins';
@@ -236,7 +236,7 @@ export interface NodeRuntimeOptions {
   /** If provided, use FileWorkspaceStore backed by this directory. Ignored if workspaceStore is set. */
   workspaceDir?: string;
   schedulerStore?: InMemorySchedulerStore;
-  skillStore?: InMemorySkillStore;
+  skillStore?: SkillStore;
   mcpClient?: McpClient;
   mcpBaseUrl?: string;
   plugins?: PluginManager;

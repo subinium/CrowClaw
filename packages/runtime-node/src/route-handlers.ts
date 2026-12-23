@@ -88,7 +88,8 @@ import { pruneDeadBridgeProcesses } from './bridge-process.js';
 import { handleCodeBridgeRoutes } from './bridge-routes.js';
 import { pruneStaleBridgeSessions } from './bridge-state.js';
 import { ensureBrowserSession, pruneStaleBrowserSessions, recordBrowserNavigation } from './browser-state.js';
-import { generateConfigSchema, validateConfigUpdate, diffConfigs } from './config-schema.js';
+import { generateConfigSchema, validateConfigUpdate, validateAgentConfigPatch, diffConfigs } from './config-schema.js';
+import { createHarnessDeps, handleHarnessRoutes } from './harness-routes.js';
 import { createProviderFromSlot } from './provider-factory.js';
 import { compareSemverLike } from './gateway-wiring.js';
 import { BUILTIN_MCP_CATALOG, BUILTIN_PLUGIN_CATALOG, buildMcpServerConfigFromCatalog, getMcpCatalogEntry, getPluginCatalogEntry, validateMcpCatalogEnv } from './runtime-catalogs.js';
@@ -453,6 +454,7 @@ const DANGEROUS_ROUTES = [
   '/api/config/validate',
   '/api/config/diff',
   '/api/config/remote-access',
+  '/api/harness',
   '/api/security/policy',
   '/api/gateway/pairing/approve',
   '/api/gateway/telegram/webhook',
@@ -470,6 +472,8 @@ export function isLocalDashConfigRoute(pathname: string): boolean {
     || pathname === '/api/config/validate'
     || pathname === '/api/config/diff'
     || pathname === '/api/config/remote-access'
+    || pathname === '/api/harness'
+    || pathname.startsWith('/api/harness/')
   );
 }
 
@@ -2081,6 +2085,12 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
         }
       }
 
+      // --- Harness document API (delegated; see harness-routes.ts) ---
+      const harnessResponse = await handleHarnessRoutes(request, url, createHarnessDeps({
+        configStore, skillRegistry, tools, toolsetPresets, provider: ctx.provider,
+      }));
+      if (harnessResponse) return harnessResponse;
+
       // --- Config Presets API ---
 
       if (request.method === 'GET' && url.pathname === routePaths.configPresets.list) {
@@ -2121,16 +2131,41 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
               skillRegistry.toggleSkill(skill.manifest.name, shouldEnable);
             }
           }
-          // Apply the preset: connect MCP servers
+          // Apply the preset: individual tools are always available while the
+          // preset is active (agent-bootstrap adds them on top of the toolset),
+          // so clear any per-tool disable flag that would hide them.
+          if (preset.tools) {
+            for (const toolName of preset.tools) {
+              if (configStore.isToolDisabled(toolName)) configStore.setToolDisabled(toolName, false);
+            }
+          }
+          // Apply the preset: connect MCP servers (servers disabled in the
+          // harness are skipped).
+          const disabledMcp = new Set(configStore.getHarnessSettings().disabledMcpServers ?? []);
           if (preset.mcpServers) {
             for (const serverName of preset.mcpServers) {
+              if (disabledMcp.has(serverName)) continue;
               configStore.setMcpConnection(serverName, {
                 presetName: serverName,
                 status: 'connecting',
               });
             }
           }
-          return Response.json({ ok: true, active: body.name, preset });
+          // preset.model and preset.systemPromptAppend are read from the active
+          // preset on every agent run (agent-bootstrap), so nothing else to copy.
+          return Response.json({
+            ok: true,
+            active: body.name,
+            preset,
+            applied: {
+              toolset: preset.toolset ?? null,
+              skills: preset.skills ?? null,
+              mcpServers: (preset.mcpServers ?? []).filter((name) => !disabledMcp.has(name)),
+              tools: preset.tools ?? [],
+              model: preset.model ?? null,
+              systemPromptAppend: !!preset.systemPromptAppend,
+            },
+          });
         } catch (err: unknown) {
           const msg = err instanceof Error ? err.message : String(err);
           return Response.json({ ok: false, error: msg }, { status: 400 });
@@ -4873,8 +4908,11 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
 
       // --- Mutation API endpoints (dashboard config management) ---
 
+      // Historically a no-op that answered `ok: true` without applying
+      // anything. Whole-config writes now go through the harness document,
+      // which validates and persists atomically.
       if (request.method === 'POST' && url.pathname === '/api/config') {
-        const configBody = await request.json() as Record<string, unknown>;
+        const configBody = await request.json().catch(() => ({})) as Record<string, unknown>;
         const blockedField = sanitizeConfigMutation(configBody);
         if (blockedField) {
           return Response.json(
@@ -4882,7 +4920,17 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
             { status: 403 }
           );
         }
-        return Response.json({ ok: true, config: configStore.snapshot() });
+        return Response.json(
+          {
+            ok: false,
+            error: {
+              code: 'NOT_IMPLEMENTED',
+              message: 'POST /api/config does not apply changes. Use PUT or PATCH /api/harness for the agent harness, or the per-section /api/config/* routes.',
+            },
+            see: '/api/harness',
+          },
+          { status: 501 },
+        );
       }
 
       // Provider config save — persist through configStore (no process.env mutation).
@@ -5357,7 +5405,18 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
             { status: 403 }
           );
         }
-        configStore.setAgentConfig(body as Partial<import('./config-store.js').AgentConfig>);
+        const agentValidation = validateAgentConfigPatch(body);
+        if (!agentValidation.valid) {
+          return Response.json(
+            {
+              ok: false,
+              error: { code: 'VALIDATION_ERROR', message: agentValidation.errors.map((e) => `${e.field}: ${e.message}`).join('; ') },
+              errors: agentValidation.errors,
+            },
+            { status: 400 },
+          );
+        }
+        configStore.setAgentConfig(agentValidation.patch as import('./config-store.js').AgentConfigPatch);
         return Response.json({ ok: true, config: configStore.getAgentConfig() });
       }
 

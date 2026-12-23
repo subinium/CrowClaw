@@ -2237,9 +2237,11 @@ export class AnthropicProvider implements ProviderAdapter, StreamingProviderAdap
     // block and the trailing tool both carry an identical TTL marker.
     const cacheControl = resolveAnthropicCacheControl(this.config);
 
+    // Honor the ProviderRequest generation fields (harness agent settings).
     const body: Record<string, unknown> = {
       model: this.config.model,
-      max_tokens: 4096,
+      max_tokens: request.maxTokens ?? 4096,
+      ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
       messages: anthropicMessages
     };
 
@@ -2384,7 +2386,8 @@ export class AnthropicProvider implements ProviderAdapter, StreamingProviderAdap
 
     const body: Record<string, unknown> = {
       model: this.config.model,
-      max_tokens: 4096,
+      max_tokens: request.maxTokens ?? 4096,
+      ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
       stream: true,
       messages: anthropicMessages
     };
