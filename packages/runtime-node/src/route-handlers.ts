@@ -924,12 +924,21 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
         }
       }
 
-      // General rate limiting for /api/* routes: 100 requests per minute per IP
+      // General /api/* rate limit. Anonymous callers are keyed by IP
+      // (CROWCLAW_API_RATE_LIMIT, default 100/min). An authenticated operator
+      // is keyed by identity with a larger budget
+      // (CROWCLAW_API_RATE_LIMIT_AUTHENTICATED, default 600/min): one dashboard
+      // load fans out to ~30 reads, so the anonymous budget would throttle a
+      // few refreshes.
       if (url.pathname.startsWith('/api/')) {
-        const clientIp = getClientIp(request);
-        if (!rateLimiter.check(clientIp, 100, 60_000)) {
+        const identity = resolvedAuth.identity;
+        const limit = identity
+          ? parsePositiveIntEnv(runtimeEnv.CROWCLAW_API_RATE_LIMIT_AUTHENTICATED, 600)
+          : parsePositiveIntEnv(runtimeEnv.CROWCLAW_API_RATE_LIMIT, 100);
+        const key = identity ? `id:${identity.provider}:${identity.subject}` : `ip:${getClientIp(request)}`;
+        if (!rateLimiter.check(key, limit, 60_000)) {
           return Response.json(
-            { error: 'Too many requests. Limit: 100 per minute.' },
+            { error: `Too many requests. Limit: ${limit} per minute.`, code: 'RATE_LIMITED', limit, windowMs: 60_000 },
             { status: 429, headers: { 'Retry-After': '60' } }
           );
         }

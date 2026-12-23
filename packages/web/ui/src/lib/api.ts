@@ -56,7 +56,29 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * In-flight GETs keyed by locale + path. Views mounted at startup ask for the
+ * same resources (tools, personas, provider config, status) at the same
+ * moment; they share one request instead of each spending rate-limit budget.
+ * Only concurrent calls are merged: nothing is cached after the response.
+ */
+const inflightGets = new Map<string, Promise<unknown>>();
+
 export const api = async <T = unknown>(path: string, options?: ApiOptions): Promise<T> => {
+  const method = (options?.method ?? 'GET').toUpperCase();
+  const coalesce = method === 'GET' && !options?.raw && !options?.signal && options?.body == null && options?.headers == null;
+  if (!coalesce) return request<T>(path, options);
+  const key = `${getCurrentLocale()} ${path}`;
+  const pending = inflightGets.get(key);
+  // Joiners get their own copy so one caller mutating the result can't
+  // affect another.
+  if (pending) return structuredClone(await pending) as T;
+  const promise = request<T>(path, options).finally(() => inflightGets.delete(key));
+  inflightGets.set(key, promise);
+  return promise;
+};
+
+const request = async <T>(path: string, options?: ApiOptions): Promise<T> => {
   const { raw, ...fetchOpts } = options ?? {};
   const headers: Record<string, string> = {
     'content-type': 'application/json',
