@@ -24,6 +24,10 @@
     "./event-bus": {
       "types": "./src/event-bus.ts",
       "import": "./dist/event-bus.js"
+    },
+    "./tailscale": {
+      "types": "./src/tailscale.ts",
+      "import": "./dist/tailscale.js"
     }
   },
   "files": [
