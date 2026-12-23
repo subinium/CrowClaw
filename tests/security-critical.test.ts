@@ -563,11 +563,18 @@ describe('MEDIUM: Cookie-based authentication', () => {
     const data = await response.json() as { ok: boolean };
     expect(data.ok).toBe(true);
 
+    // v0.10: signed session cookie v2. SameSite=Lax (the OIDC callback is a
+    // cross-site top-level redirect) is paired with the Origin/Sec-Fetch CSRF
+    // check on unsafe methods; Max-Age bounds the session lifetime.
     const setCookie = response.headers.get('set-cookie');
     expect(setCookie).toBeTruthy();
-    expect(setCookie).toContain('crowclaw_auth=');
+    expect(setCookie).toMatch(/^crowclaw_session=v2\./);
     expect(setCookie).toContain('HttpOnly');
-    expect(setCookie).toContain('SameSite=Strict');
+    expect(setCookie).toContain('SameSite=Lax');
+    expect(setCookie).toMatch(/Max-Age=\d+/);
+    expect(setCookie).toContain('Path=/');
+    // Plain-http request: Secure would make browsers drop the cookie.
+    expect(setCookie).not.toContain('Secure');
   });
 
   it('cookie-based auth works for subsequent requests', async () => {
@@ -579,14 +586,14 @@ describe('MEDIUM: Cookie-based authentication', () => {
       makeRequest('/api/auth/verify', { method: 'POST', body: { token: 'my-secret-token' } })
     );
     const setCookie = loginRes.headers.get('set-cookie') ?? '';
-    const cookieMatch = setCookie.match(/crowclaw_auth=([^;]+)/);
+    const cookieMatch = setCookie.match(/crowclaw_session=([^;]+)/);
     expect(cookieMatch).not.toBeNull();
     const cookieValue = cookieMatch![1];
 
-    // Use derived cookie for subsequent requests
+    // Use the session cookie for subsequent requests
     const response = await runtime.fetch(
       makeRequest('/api/system/status', {
-        headers: { cookie: `crowclaw_auth=${cookieValue}` },
+        headers: { cookie: `crowclaw_session=${cookieValue}` },
       })
     );
 
@@ -602,13 +609,13 @@ describe('MEDIUM: Cookie-based authentication', () => {
       makeRequest('/api/auth/verify', { method: 'POST', body: { token: 'my-secret-token' } })
     );
     const setCookie = loginRes.headers.get('set-cookie') ?? '';
-    const cookieMatch = setCookie.match(/crowclaw_auth=([^;]+)/);
+    const cookieMatch = setCookie.match(/crowclaw_session=([^;]+)/);
     const cookieValue = cookieMatch![1];
 
-    // With valid derived cookie
+    // With valid session cookie
     const authed = await runtime.fetch(
       makeRequest('/api/auth/check', {
-        headers: { cookie: `crowclaw_auth=${cookieValue}` },
+        headers: { cookie: `crowclaw_session=${cookieValue}` },
       })
     );
     expect(authed.status).toBe(200);

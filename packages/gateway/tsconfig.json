@@ -5,7 +5,8 @@
     "outDir": "dist"
   },
   "references": [
-    { "path": "../core" }
+    { "path": "../core" },
+    { "path": "../shared" }
   ],
   "include": ["src/**/*.ts"]
 }

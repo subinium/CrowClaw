@@ -93,6 +93,10 @@ const server = http.createServer(async (req, res) => {
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
       headers[req.rawHeaders[i].toLowerCase()] = req.rawHeaders[i + 1];
     }
+    // The runtime decides "local operator" from the socket peer; without this
+    // every caller (this server listens on all interfaces) would look in-process.
+    delete headers['x-crowclaw-remote-addr'];
+    if (req.socket?.remoteAddress) headers['x-crowclaw-remote-addr'] = req.socket.remoteAddress;
     let body = '';
     for await (const chunk of req) body += chunk;
 
@@ -104,6 +108,8 @@ const server = http.createServer(async (req, res) => {
 
     const response = await runtime.fetch(request);
     const respHeaders = Object.fromEntries(response.headers.entries());
+    const setCookies = response.headers.getSetCookie();
+    if (setCookies.length > 0) respHeaders['set-cookie'] = setCookies;
     res.writeHead(response.status, respHeaders);
     const text = await response.text();
     res.end(text);

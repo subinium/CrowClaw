@@ -8,6 +8,22 @@
     ".": {
       "types": "./src/index.ts",
       "import": "./dist/index.js"
+    },
+    "./crypto": {
+      "types": "./src/crypto.ts",
+      "import": "./dist/crypto.js"
+    },
+    "./session-token": {
+      "types": "./src/session-token.ts",
+      "import": "./dist/session-token.js"
+    },
+    "./jsonrpc": {
+      "types": "./src/jsonrpc.ts",
+      "import": "./dist/jsonrpc.js"
+    },
+    "./node": {
+      "types": "./src/node.ts",
+      "import": "./dist/node.js"
     }
   },
   "files": [

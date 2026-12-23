@@ -3714,7 +3714,12 @@ export async function runServe(options: CliRunOptions & { port?: number } = {}):
       });
 
       const response = await runtime.fetch(request);
-      res.writeHead(response.status, Object.fromEntries(response.headers.entries()));
+      // Object.fromEntries keeps only the last Set-Cookie; auth responses can
+      // carry several (clear legacy cookie + new session), so pass them as an array.
+      const outHeaders: Record<string, string | string[]> = Object.fromEntries(response.headers.entries());
+      const setCookies = response.headers.getSetCookie();
+      if (setCookies.length > 0) outHeaders['set-cookie'] = setCookies;
+      res.writeHead(response.status, outHeaders);
       const responseBody = await response.arrayBuffer();
       res.end(Buffer.from(responseBody));
     } catch (error: unknown) {

@@ -1,6 +1,18 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
-import { checkAuth, verifyToken, api, clearAuthToken } from './lib/api.js';
+import {
+  api,
+  authErrorKey,
+  fetchAuthStatus,
+  identityInitials,
+  identityLabel,
+  logout,
+  providerLabelKey,
+  roleLabelKey,
+  takeAuthErrorFromUrl,
+  verifyToken,
+  type AuthStatus,
+} from './lib/api.js';
 import { connectWebSocket, type WsClient } from './lib/ws.js';
 import { buttonStyles } from './lib/shared-styles.js';
 import { getStoredLocale, setStoredLocale, useT, type Locale } from './lib/i18n.js';
@@ -670,6 +682,102 @@ export class CrowClawApp extends LitElement {
         margin-top: var(--sp-1);
       }
 
+      .auth-box a.btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        text-decoration: none;
+      }
+
+      .auth-divider {
+        display: flex;
+        align-items: center;
+        gap: var(--sp-3);
+        color: var(--text-muted);
+        font-size: var(--text-xs);
+      }
+      .auth-divider::before,
+      .auth-divider::after {
+        content: '';
+        flex: 1;
+        height: 1px;
+        background: var(--border);
+      }
+
+      /* Header identity chip + account menu */
+      .identity { position: relative; }
+      .identity-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--sp-2);
+        height: 28px;
+        padding: 0 var(--sp-2) 0 2px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        background: var(--surface-1);
+        color: var(--text-primary);
+        font: inherit;
+        font-size: var(--text-xs);
+        cursor: pointer;
+      }
+      .identity-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+      .identity-avatar {
+        display: grid;
+        place-items: center;
+        width: 22px;
+        height: 22px;
+        border-radius: var(--radius-xs);
+        background: var(--accent);
+        color: #fff;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+      }
+      .identity-provider { color: var(--text-secondary); }
+      .identity-menu {
+        position: absolute;
+        right: 0;
+        top: calc(100% + var(--sp-1));
+        min-width: 220px;
+        max-width: 320px;
+        padding: var(--sp-3);
+        background: var(--surface-1);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        box-shadow: var(--shadow-md);
+        z-index: 120;
+        display: flex;
+        flex-direction: column;
+        gap: var(--sp-1);
+      }
+      .identity-name {
+        font-size: var(--text-sm);
+        font-weight: 600;
+        color: var(--text-primary);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .identity-meta {
+        font-size: var(--text-xs);
+        color: var(--text-muted);
+        overflow-wrap: anywhere;
+      }
+      .identity-signout {
+        margin-top: var(--sp-2);
+        padding: 6px var(--sp-2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--text-primary);
+        font: inherit;
+        font-size: var(--text-xs);
+        cursor: pointer;
+        text-align: left;
+      }
+      .identity-signout:hover { background: var(--surface-2); }
+
       /* Mobile */
       .mobile-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 99; }
       .mobile-backdrop.on { display: block; }
@@ -747,6 +855,9 @@ export class CrowClawApp extends LitElement {
   @state() private authenticated = false;
   @state() private authError = '';
   @state() private authSubmitting = false;
+  /** Last /api/auth/check result: sign-in methods for the overlay, identity for the header chip. */
+  @state() private authStatus: AuthStatus | null = null;
+  @state() private identityMenuOpen = false;
   @state() private sessionCount = 0;
   @state() private jobCount = 0;
   @state() private toolCount = 0;
@@ -794,7 +905,10 @@ export class CrowClawApp extends LitElement {
   };
 
   private _authRequiredHandler = () => {
-    this.authenticated = false;
+    // A 401 means the session is gone server-side; drop the realtime channel
+    // that was authorized with it and re-read which sign-in methods exist.
+    this._resetSessionState();
+    void this._refreshAuthStatus();
     showToast(useT(this.localeMode)('app.sessionExpired'), 'error');
   };
 
@@ -825,6 +939,7 @@ export class CrowClawApp extends LitElement {
       // own close event but we backstop it here so a stuck modal cannot
       // capture focus indefinitely.
       if (this.shortcutHelpOpen) this.shortcutHelpOpen = false;
+      if (this.identityMenuOpen) this.identityMenuOpen = false;
     }
   };
 
@@ -1005,7 +1120,36 @@ export class CrowClawApp extends LitElement {
     window.addEventListener('crowclaw:close-shortcut-help', this._shortcutHelpCloseHandler);
     this._systemThemeQuery = window.matchMedia?.('(prefers-color-scheme: dark)') ?? null;
     this._systemThemeQuery?.addEventListener('change', this._systemThemeHandler);
+    this._consumeAuthError();
     this._checkAuth();
+  }
+
+  /** Shows `?auth_error=` from the SSO callback once, then strips it from the URL. */
+  private _consumeAuthError() {
+    const { code, cleanUrl } = takeAuthErrorFromUrl(location.href);
+    if (!code) return;
+    this.authError = useT(this.localeMode)(authErrorKey(code));
+    if (cleanUrl !== null) history.replaceState(history.state, '', cleanUrl);
+  }
+
+  private async _refreshAuthStatus(): Promise<AuthStatus> {
+    const status = await fetchAuthStatus();
+    this.authStatus = status;
+    return status;
+  }
+
+  /** Tears down everything that was authorized by the previous session. */
+  private _resetSessionState() {
+    this._wsClient?.close();
+    this._wsClient = null;
+    this.authenticated = false;
+    this.identityMenuOpen = false;
+    this.presenceOpen = false;
+    this.activeSessions = [];
+    this.sessionCount = 0;
+    this.subscriberCount = 0;
+    this.transportFallback = false;
+    this.connectionStatus = 'connecting';
   }
 
   private _restorePreferences() {
@@ -1109,8 +1253,8 @@ export class CrowClawApp extends LitElement {
       // the WS/SSE 401s, the client burns through its 3-failure budget, and
       // never reconnects after login. Connect inside _initApp() instead, after
       // we know auth is established.
-      const authed = await checkAuth();
-      if (authed) {
+      const status = await this._refreshAuthStatus();
+      if (status.authenticated) {
         this.authenticated = true;
         this._initApp();
       }
@@ -1286,10 +1430,11 @@ export class CrowClawApp extends LitElement {
   }
 
   private async _authSubmit() {
+    const t = useT(this.localeMode);
     const input = this.shadowRoot?.querySelector<HTMLInputElement>('#authIn');
     const token = input?.value.trim();
     if (!token) {
-      this.authError = 'Please enter a token';
+      this.authError = t('auth.enterToken');
       return;
     }
     this.authError = '';
@@ -1297,14 +1442,99 @@ export class CrowClawApp extends LitElement {
     try {
       const ok = await verifyToken(token);
       if (ok) {
+        if (input) input.value = '';
         this.authenticated = true;
         this._initApp();
+        void this._refreshAuthStatus();
       } else {
-        this.authError = 'Invalid token';
+        this.authError = t('auth.invalidToken');
       }
     } finally {
       this.authSubmitting = false;
     }
+  }
+
+  private _renderAuthOverlay(t: ReturnType<typeof useT>) {
+    const methods = this.authStatus?.methods;
+    const sso = this.authStatus?.sso;
+    // Before the first status arrives (or from an older runtime) assume token auth.
+    const showToken = !methods || methods.token || (!sso && !methods.tailscale && !methods.cfAccess);
+    return html`
+      <div class="auth-overlay ${this.authenticated ? '' : 'on'}">
+        <div class="auth-box" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+          <div class="auth-brand">
+            <div class="auth-brand-mark">C</div>
+            <h2 id="authTitle">CrowClaw</h2>
+          </div>
+          <p>${showToken ? t('auth.tokenPrompt') : t('auth.prompt')}</p>
+          ${sso
+            ? html`<a class="btn btn-p" href=${sso.startUrl}>${t('auth.signInWith', { provider: sso.providerName })}</a>`
+            : nothing}
+          ${sso && showToken ? html`<div class="auth-divider">${t('auth.or')}</div>` : nothing}
+          ${showToken
+            ? html`
+              <div class="auth-field">
+                <label class="auth-label" for="authIn">${t('auth.tokenLabel')}</label>
+                <input id="authIn" type="password" placeholder="••••••••"
+                       autocomplete="current-password"
+                       aria-label=${t('auth.tokenAria')}
+                       ?disabled=${this.authSubmitting}
+                       @input=${this._authInput}
+                       @keydown=${this._authKeydown}>
+              </div>
+              <button class="btn ${sso ? '' : 'btn-p'}" aria-label=${t('auth.signInAria')}
+                      ?disabled=${this.authSubmitting}
+                      @click=${this._authSubmit}>
+                ${this.authSubmitting ? t('auth.signingIn') : t('auth.signIn')}
+              </button>`
+            : nothing}
+          ${!showToken && !sso ? html`<p>${t('auth.noMethods')}</p>` : nothing}
+          <div class="auth-err" role="alert">${this.authError}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  private _renderIdentityChip(t: ReturnType<typeof useT>) {
+    const identity = this.authStatus?.identity;
+    if (!identity) return nothing;
+    const name = identityLabel(identity);
+    const role = identity.roles.includes('owner') ? 'owner' : identity.roles.includes('operator') ? 'operator' : 'viewer';
+    const expiresAt = this.authStatus?.expiresAt;
+    // Proxy identities (Tailscale, Cloudflare Access) and the local operator are
+    // re-established on every request, so only cookie sessions can sign out.
+    const canSignOut = identity.provider === 'token' || identity.provider === 'oidc';
+    return html`
+      <div class="identity"
+           @focusout=${(e: FocusEvent) => {
+             const next = e.relatedTarget as Node | null;
+             if (!next || !(e.currentTarget as HTMLElement).contains(next)) this.identityMenuOpen = false;
+           }}>
+        <button class="identity-chip"
+                aria-haspopup="menu"
+                aria-expanded=${this.identityMenuOpen ? 'true' : 'false'}
+                aria-label=${t('auth.menuAria', { name })}
+                title=${t('auth.signedInAs', { name })}
+                @click=${() => { this.identityMenuOpen = !this.identityMenuOpen; }}>
+          <span class="identity-avatar" aria-hidden="true">${identityInitials(identity)}</span>
+          <span class="identity-provider">${t(providerLabelKey(identity.provider))}</span>
+        </button>
+        ${this.identityMenuOpen
+          ? html`
+            <div class="identity-menu" role="menu">
+              <div class="identity-name">${name}</div>
+              ${identity.email && identity.email !== name ? html`<div class="identity-meta">${identity.email}</div>` : nothing}
+              <div class="identity-meta">${t(providerLabelKey(identity.provider))} / ${t(roleLabelKey(role))}</div>
+              ${expiresAt
+                ? html`<div class="identity-meta">${t('auth.expires', { time: new Date(expiresAt).toLocaleString(this.localeMode) })}</div>`
+                : nothing}
+              ${canSignOut
+                ? html`<button class="identity-signout" role="menuitem" @click=${this._logout}>${t('app.signOut')}</button>`
+                : nothing}
+            </div>`
+          : nothing}
+      </div>
+    `;
   }
 
   private _authKeydown(e: KeyboardEvent) {
@@ -1343,29 +1573,7 @@ export class CrowClawApp extends LitElement {
     const t = useT(this.localeMode);
     return html`
       <!-- Auth Overlay -->
-      <div class="auth-overlay ${this.authenticated ? '' : 'on'}">
-        <div class="auth-box">
-          <div class="auth-brand">
-            <div class="auth-brand-mark">C</div>
-            <h2>CrowClaw</h2>
-          </div>
-          <p>Enter your dashboard token to access the runtime control plane.</p>
-          <div class="auth-field">
-            <label class="auth-label" for="authIn">Dashboard token</label>
-            <input id="authIn" type="password" placeholder="••••••••"
-                   aria-label="Dashboard authentication token"
-                   ?disabled=${this.authSubmitting}
-                   @input=${this._authInput}
-                   @keydown=${this._authKeydown}>
-            <div class="auth-err">${this.authError}</div>
-          </div>
-          <button class="btn btn-p" aria-label="Sign in"
-                  ?disabled=${this.authSubmitting}
-                  @click=${this._authSubmit}>
-            ${this.authSubmitting ? 'Signing in…' : 'Sign In'}
-          </button>
-        </div>
-      </div>
+      ${this._renderAuthOverlay(t)}
 
       <!-- Pairing Modal -->
       <crowclaw-pairing-modal></crowclaw-pairing-modal>
@@ -1514,6 +1722,8 @@ export class CrowClawApp extends LitElement {
                       <option value="dark">${t('app.theme.dark')}</option>
                       <option value="light">${t('app.theme.light')}</option>
                     </select>
+
+                    ${this._renderIdentityChip(t)}
                   </div>
                 </header>
 
@@ -1600,10 +1810,18 @@ export class CrowClawApp extends LitElement {
     `;
   }
 
-  private _logout() {
-    clearAuthToken();
-    this.authenticated = false;
-    showToast('Signed out.', 'info');
+  private async _logout() {
+    // Close realtime channels first so nothing keeps streaming under the
+    // revoked session, then let the server revoke it and clear the cookies.
+    this._resetSessionState();
+    await logout();
+    await this._refreshAuthStatus();
+    // The tokenless local operator (or a proxy identity) is still signed in.
+    if (this.authStatus?.authenticated) {
+      this.authenticated = true;
+      this._initApp();
+    }
+    showToast(useT(this.localeMode)('auth.signedOut'), 'info');
   }
 
   private _navigateTo(view: ViewName) {
