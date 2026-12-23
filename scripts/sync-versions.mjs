@@ -25,20 +25,43 @@ async function main() {
     } catch { continue; }
   }
 
-  const wranglerPath = path.join(repoRoot, 'wrangler.jsonc');
-  try {
-    const raw = await fs.readFile(wranglerPath, 'utf-8');
-    const next = raw.replace(
-      /("__CROWCLAW_VERSION__"\s*:\s*)"\\?"[^"]+"\\?"/,
-      `$1"\\"${version}\\""`
-    );
+  // Version pins outside package.json files. Each pattern captures the text
+  // before the version in group 1; files that do not exist are skipped
+  // (e.g. wrangler.jsonc for non-Cloudflare consumers).
+  const textPins = [
+    {
+      file: 'wrangler.jsonc',
+      label: '__CROWCLAW_VERSION__',
+      pattern: /("__CROWCLAW_VERSION__"\s*:\s*)"\\?"[^"]+"\\?"/,
+      replacement: `$1"\\"${version}\\""`,
+    },
+    {
+      file: 'docker-compose.yml',
+      label: 'crowclaw image tag',
+      pattern: /(image:\s*crowclaw:)\d+\.\d+\.\d+[0-9A-Za-z.+-]*/g,
+      replacement: `$1${version}`,
+    },
+    {
+      file: 'docs/deployment-docker.md',
+      label: 'crowclaw image tag',
+      pattern: /(\bcrowclaw:)\d+\.\d+\.\d+[0-9A-Za-z.+-]*/g,
+      replacement: `$1${version}`,
+    },
+  ];
+  for (const pin of textPins) {
+    const filePath = path.join(repoRoot, pin.file);
+    let raw;
+    try {
+      raw = await fs.readFile(filePath, 'utf-8');
+    } catch {
+      continue;
+    }
+    const next = raw.replace(pin.pattern, pin.replacement);
     if (next !== raw) {
-      await fs.writeFile(wranglerPath, next, 'utf-8');
-      console.log(`  Updated wrangler.jsonc __CROWCLAW_VERSION__ -> ${version}`);
+      await fs.writeFile(filePath, next, 'utf-8');
+      console.log(`  Updated ${pin.file} ${pin.label} -> ${version}`);
       updated++;
     }
-  } catch {
-    // Wrangler is optional for non-Cloudflare consumers.
   }
 
   for (const entry of entries) {
@@ -77,7 +100,7 @@ async function main() {
   if (updated === 0) {
     console.log('All packages already in sync.');
   } else {
-    console.log(`Updated ${updated} package(s).`);
+    console.log(`Updated ${updated} file(s).`);
   }
 }
 
