@@ -5,6 +5,7 @@
  * Adding a new channel is a single-file change — no core modifications needed.
  */
 
+import type { GatewayPlatform, NormalizedInboundMessage } from './index.js';
 import {
   checkDestinationAcl,
   emitAclDenied,
@@ -119,17 +120,50 @@ export interface ChannelAccessResult {
   silentDrop?: boolean;
 }
 
-export interface NormalizedChannelMessage {
+/**
+ * Adapter-level inbound message. `channelId`, `text` and `raw` are picked
+ * from the gateway pipeline's NormalizedInboundMessage so the two cannot
+ * drift; the sender / id / timestamp fields keep their adapter names because
+ * adapters (including third-party ones) already emit them. Use
+ * `toNormalizedInboundMessage` to hand an adapter message to the pipeline
+ * (access policy, session keys, idempotency).
+ */
+export interface NormalizedChannelMessage extends Pick<NormalizedInboundMessage, 'channelId' | 'text' | 'raw'> {
+  /** Adapter name; wider than GatewayPlatform because adapters are pluggable. */
   platform: string;
-  channelId: string;
+  /** Same meaning as NormalizedInboundMessage.userId. */
   senderId: string;
   senderName?: string;
-  text: string;
+  /** Same meaning as NormalizedInboundMessage.deliveryId. */
   messageId?: string;
+  /** Same meaning as NormalizedInboundMessage.receivedAt. */
   timestamp?: string;
   replyToId?: string;
   attachments?: Array<{ type: string; url: string }>;
-  raw: unknown;
+}
+
+/**
+ * Map an adapter message onto the gateway pipeline shape. `platform` is
+ * explicit because adapter names (e.g. `mattermost`) are not all
+ * GatewayPlatform members; callers decide which pipeline platform applies.
+ */
+export function toNormalizedInboundMessage(
+  message: NormalizedChannelMessage,
+  platform: GatewayPlatform,
+  receivedAt: string = message.timestamp ?? new Date().toISOString(),
+): NormalizedInboundMessage {
+  const userId = message.senderId || undefined;
+  return {
+    platform,
+    channelId: message.channelId,
+    userId,
+    text: message.text,
+    raw: message.raw,
+    receivedAt,
+    externalChatId: message.channelId,
+    externalUserId: userId,
+    deliveryId: message.messageId || undefined,
+  };
 }
 
 class ChannelRegistry {

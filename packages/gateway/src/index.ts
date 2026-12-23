@@ -668,77 +668,30 @@ export interface TelegramWebhookRouteResult {
   message?: NormalizedInboundMessage;
 }
 
-export interface TelegramWebhookDispatch {
+/**
+ * Result of turning a platform webhook payload into an agent run request:
+ * the gateway session key plus the agent-loop input. All platforms share this
+ * shape; the per-platform names below are kept as aliases for compatibility.
+ */
+export interface GatewayDispatch<TPayload extends GatewayDispatchPayload = GatewayDispatchPayload> {
   sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
+  payload: TPayload;
 }
 
-export interface DiscordDispatch {
-  sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
+export interface GatewayDispatchPayload {
+  userMessage: string;
+  userId?: string;
+  workspaceId?: string;
 }
 
-export interface SlackDispatch {
-  sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
-}
-
-export interface WhatsAppDispatch {
-  sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
-}
-
-export interface SignalDispatch {
-  sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
-}
-
-export interface EmailDispatch {
-  sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
-}
-
-export interface MatrixDispatch {
-  sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
-}
-
-export interface SmsDispatch {
-  sessionId: string;
-  payload: {
-    userMessage: string;
-    userId?: string;
-    workspaceId?: string;
-  };
-}
+export type TelegramWebhookDispatch = GatewayDispatch;
+export type DiscordDispatch = GatewayDispatch;
+export type SlackDispatch = GatewayDispatch;
+export type WhatsAppDispatch = GatewayDispatch;
+export type SignalDispatch = GatewayDispatch;
+export type EmailDispatch = GatewayDispatch;
+export type MatrixDispatch = GatewayDispatch;
+export type SmsDispatch = GatewayDispatch;
 
 export interface GatewayRetryPolicy {
   maxAttempts: number;
@@ -2327,6 +2280,7 @@ export {
   type ChannelAdapter,
   type ChannelAccessResult,
   type NormalizedChannelMessage,
+  toNormalizedInboundMessage,
   type Attachment,
   type OutgoingMessage,
   telegramChannel,
