@@ -16,6 +16,10 @@
     "./reasoning-blocks": {
       "types": "./src/reasoning-blocks.ts",
       "import": "./dist/reasoning-blocks.js"
+    },
+    "./security": {
+      "types": "./src/security.ts",
+      "import": "./dist/security.js"
     }
   },
   "files": [
