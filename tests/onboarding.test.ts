@@ -38,8 +38,8 @@ describe('Web onboarding wizard', () => {
     expect(html).toContain('crowclaw-connect-view');
   });
 
-  it('contains crowclaw-agent-view for agent configuration', () => {
-    expect(html).toContain('crowclaw-agent-view');
+  it('contains crowclaw-settings-view for agent configuration', () => {
+    expect(html).toContain('crowclaw-settings-view');
   });
 
   it('contains auth verification API endpoint', () => {
@@ -87,9 +87,10 @@ describe('Web onboarding wizard', () => {
   });
 
   it('contains CSS custom properties for theming', () => {
-    expect(html).toContain('--bg-primary');
+    expect(html).toContain('--bg');
     expect(html).toContain('--accent');
-    expect(html).toContain('--text-primary');
+    expect(html).toContain('--text-muted');
+    expect(html).toMatch(/data-theme=['"]?light/);
   });
 });
 

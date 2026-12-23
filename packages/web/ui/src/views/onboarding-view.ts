@@ -21,7 +21,7 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import {
-  buttonStyles,
+  baseStyles,
   cardStyles,
   formStyles,
   sectionStyles,
@@ -183,7 +183,7 @@ export const validateApiKey = (provider: ProviderId, raw: string): string | null
 @customElement('crowclaw-onboarding')
 export class CrowClawOnboarding extends LitElement {
   static styles = [
-    buttonStyles,
+    baseStyles,
     cardStyles,
     formStyles,
     sectionStyles,
@@ -436,7 +436,7 @@ export class CrowClawOnboarding extends LitElement {
         padding: 0;
       }
 
-      .skip:hover { color: var(--text-muted); }
+      .skip:hover { color: var(--text); }
 
       .err {
         color: var(--error);

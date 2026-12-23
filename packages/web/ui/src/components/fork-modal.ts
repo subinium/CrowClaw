@@ -19,6 +19,7 @@
  */
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 import { api, ApiError } from '../lib/api.js';
 import { showToast } from './toast.js';
 import './modal.js';
@@ -40,7 +41,7 @@ export interface ForkParentInfo {
 
 @customElement('crowclaw-fork-modal')
 export class CrowClawForkModal extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: contents;
       font-family: var(--font-sans);
@@ -110,14 +111,13 @@ export class CrowClawForkModal extends LitElement {
       color: var(--text);
       font-size: var(--text-sm);
       font-family: inherit;
-      outline: none;
       border-radius: var(--radius-sm);
       resize: vertical;
       line-height: 1.5;
       box-sizing: border-box;
     }
 
-    textarea:focus { border-color: var(--accent); }
+    textarea:focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; }
     textarea::placeholder { color: var(--text-muted); }
 
     .toolset-chips {
@@ -193,7 +193,7 @@ export class CrowClawForkModal extends LitElement {
       opacity: 0.4;
       cursor: not-allowed;
     }
-  `;
+  `];
 
   /** Visible state — toggled by parent. */
   @property({ type: Boolean, reflect: true })

@@ -1,9 +1,10 @@
 import { LitElement, html, css } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 
 @customElement('crowclaw-toggle')
 export class CrowClawToggle extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: inline-flex;
       align-items: center;
@@ -53,7 +54,7 @@ export class CrowClawToggle extends LitElement {
       user-select: none;
       cursor: pointer;
     }
-  `;
+  `];
 
   @property({ type: Boolean, reflect: true }) checked = false;
   @property({ type: Boolean, reflect: true }) disabled = false;

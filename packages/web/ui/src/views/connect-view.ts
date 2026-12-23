@@ -1,11 +1,11 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import {
+  baseStyles,
   cardStyles,
   tagStyles,
   formStyles,
   sectionStyles,
-  searchStyles,
   gridStyles,
   kvStyles,
 } from '../lib/shared-styles.js';
@@ -242,11 +242,11 @@ interface SystemStatus {
 @customElement('crowclaw-connect-view')
 export class ConnectView extends LitElement {
   static styles = [
+    baseStyles,
     cardStyles,
     tagStyles,
     formStyles,
     sectionStyles,
-    searchStyles,
     gridStyles,
     kvStyles,
     css`
@@ -637,18 +637,6 @@ export class ConnectView extends LitElement {
 
       .policy-row select {
         flex: 1;
-        background: var(--surface-1);
-        border: 1px solid var(--border);
-        color: var(--text);
-        font-size: var(--text-xs);
-        font-family: inherit;
-        padding: var(--sp-1) var(--sp-2);
-        border-radius: var(--radius-sm);
-        outline: none;
-      }
-
-      .policy-row select:focus {
-        border-color: var(--accent);
       }
 
       /* Badge for pending counts */
@@ -3280,6 +3268,7 @@ export class ConnectView extends LitElement {
             <label for=${dmPolicyId}>DM Policy</label>
             <select
               id=${dmPolicyId}
+              class="form-select sm"
               aria-label="DM policy for ${platform.name}"
               .value=${this.platformPolicyForm.dmPolicy}
               @change=${(e: Event) => {
@@ -3299,6 +3288,7 @@ export class ConnectView extends LitElement {
             <label for=${groupPolicyId}>Group Policy</label>
             <select
               id=${groupPolicyId}
+              class="form-select sm"
               aria-label="Group policy for ${platform.name}"
               .value=${this.platformPolicyForm.groupPolicy}
               @change=${(e: Event) => {

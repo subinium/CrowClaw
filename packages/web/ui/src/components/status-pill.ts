@@ -37,6 +37,7 @@
 
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 
 // ---------------------------------------------------------------------------
 // Public types — exported so test code (and the orchestrator) can rely on
@@ -216,7 +217,7 @@ const RELEVANT_EVENT_PREFIXES = ['system:status_changed', 'session:', 'gateway:'
 
 @customElement('crowclaw-status-pill')
 export class CrowClawStatusPill extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: inline-block;
       position: relative;
@@ -365,7 +366,7 @@ export class CrowClawStatusPill extends LitElement {
       text-align: right;
       padding-top: var(--sp-1);
     }
-  `;
+  `];
 
   /**
    * Last diagnostics payload. Public so tests / the orchestrator can

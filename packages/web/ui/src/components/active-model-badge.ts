@@ -1,5 +1,6 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 import { api, ApiError } from '../lib/api.js';
 
 /**
@@ -58,7 +59,7 @@ export const formatActiveModel = (slot: ProviderBadgeSlot | null | undefined): s
 
 @customElement('crowclaw-active-model-badge')
 export class CrowClawActiveModelBadge extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: inline-flex;
       align-items: center;
@@ -90,7 +91,7 @@ export class CrowClawActiveModelBadge extends LitElement {
     }
 
     .badge:focus-visible {
-      outline: 2px solid var(--accent);
+      outline: var(--focus-ring);
       outline-offset: 1px;
     }
 
@@ -112,7 +113,7 @@ export class CrowClawActiveModelBadge extends LitElement {
       color: var(--text-muted);
       font-style: italic;
     }
-  `;
+  `];
 
   /**
    * Optional override of the click target. Defaults to `#connect`. The

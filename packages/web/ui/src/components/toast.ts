@@ -1,5 +1,6 @@
 import { LitElement, html, css } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 
 export type ToastType = 'success' | 'error' | 'info';
 
@@ -17,7 +18,7 @@ let containerInstance: CrowClawToast | null = null;
 
 @customElement('crowclaw-toast')
 export class CrowClawToast extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       position: fixed;
       top: var(--sp-5);
@@ -107,7 +108,7 @@ export class CrowClawToast extends LitElement {
     }
 
     .dismiss-btn:hover {
-      color: var(--text-muted);
+      color: var(--text);
     }
 
     @keyframes slideIn {
@@ -131,7 +132,7 @@ export class CrowClawToast extends LitElement {
         opacity: 0;
       }
     }
-  `;
+  `];
 
   @state()
   private _toasts: ToastItem[] = [];

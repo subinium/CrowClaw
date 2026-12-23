@@ -25,6 +25,7 @@
 
 import { LitElement, html, css } from 'lit';
 import { customElement, state, property } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 
 const STORAGE_KEY = 'crowclaw-rail-locked';
 
@@ -45,7 +46,7 @@ const TABS: readonly TabDef[] = [
 
 @customElement('crowclaw-inspector-rail')
 export class CrowClawInspectorRail extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       position: fixed;
       top: 0;
@@ -97,7 +98,7 @@ export class CrowClawInspectorRail extends LitElement {
     .tab:hover { color: var(--text); }
     .tab:focus { outline: none; }
     .tab:focus-visible {
-      outline: 2px solid var(--accent);
+      outline: var(--focus-ring);
       outline-offset: -2px;
     }
     .tab[aria-selected='true'] {
@@ -174,8 +175,8 @@ export class CrowClawInspectorRail extends LitElement {
     }
     .lock:focus { outline: none; }
     .lock:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 2px;
+      outline: var(--focus-ring);
+      outline-offset: var(--focus-ring-offset);
     }
 
     /* When collapsed, hide everything except the tab strip */
@@ -225,7 +226,7 @@ export class CrowClawInspectorRail extends LitElement {
     @media (prefers-reduced-motion: reduce) {
       :host { transition: none; }
     }
-  `;
+  `];
 
   /** Currently-selected tab. Kept selected even while collapsed. */
   @state() private _active: RailTab = 'trace';

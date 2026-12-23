@@ -1,50 +1,42 @@
 /**
- * `<crowclaw-shortcut-help>` — searchable modal listing every keyboard
- * binding (v0.8.1 #248).
- *
- * Triggered by the global `?` shortcut (wired by Agent A7 in
- * `lib/keyboard.ts`). Bindings come from the `SHORTCUTS` constant exported
- * from that same module — Agent A7 owns the data, this file owns the
- * presentation.
- *
- * UI:
- *   - Modal `<div role="dialog" aria-modal="true" aria-labelledby="...">`.
- *   - Search input filters by label, key combo, or group name.
- *   - Bindings grouped (Navigation / Chat / Inspector / Power user).
- *   - Each row: kbd-style key combo on the left, description on the right.
- *
- * Behaviour:
- *   - Escape closes.
- *   - Focus is trapped inside the dialog while open.
- *   - Backdrop click closes.
+ * `<crowclaw-shortcut-help>`: searchable sheet listing every keyboard
+ * binding. app.ts mounts it while `crowclaw:open-shortcut-help` is active;
+ * it opens on mount and dispatches `crowclaw:close-shortcut-help` when
+ * dismissed (Escape, backdrop, close button). Data comes from SHORTCUTS in
+ * lib/keyboard.ts; this file only owns presentation.
  */
 
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, state, query } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
+import type { ShortcutBinding as KeyboardShortcut } from '../lib/keyboard.js';
+import './icon.js';
 
-/**
- * Keyboard binding shape. Mirror of what `lib/keyboard.ts` exports as
- * `SHORTCUTS` (Agent A7). Re-declared locally so this file stays
- * type-safe even before A7 lands.
- */
+/** Display row derived from a keyboard.ts SHORTCUTS entry. */
 export interface ShortcutBinding {
-  /** Human-readable description (e.g., "Open command palette"). */
   label: string;
-  /**
-   * Visible key tokens, rendered each in its own <kbd>. E.g. `['⌘', 'K']`
-   * or `['Shift', '?']`. Order is preserved.
-   */
+  /** Visible key tokens, each rendered in its own <kbd>, e.g. ['Ctrl', 'K']. */
   keys: string[];
-  /** Group bucket — used to sort rows into sections. */
-  group: 'Navigation' | 'Chat' | 'Inspector' | 'Power user';
+  group: KeyboardShortcut['group'];
 }
 
-// Type-only import so we keep a typed handle on `SHORTCUTS` without forcing
-// the module to be present at load time. The runtime fallback below covers
-// the case where Agent A7 hasn't shipped yet.
-type ShortcutsModule = {
-  SHORTCUTS?: ShortcutBinding[];
-};
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '');
+
+/** 'cmd+k' -> ['Cmd'|'Ctrl', 'K']; 'g c' -> ['G', 'C']. */
+export function keyTokens(combo: string): string[] {
+  const parts = combo.includes(' ') ? combo.split(' ') : combo.split('+');
+  return parts.map((p) => {
+    const k = p.toLowerCase();
+    if (k === 'cmd' || k === 'meta') return IS_MAC ? '\u2318' : 'Ctrl';
+    if (k === 'shift') return IS_MAC ? '\u21e7' : 'Shift';
+    if (k === 'alt' || k === 'option') return IS_MAC ? '\u2325' : 'Alt';
+    return p.length === 1 ? p.toUpperCase() : p;
+  });
+}
+
+export function toBinding(s: KeyboardShortcut): ShortcutBinding {
+  return { label: s.description, keys: keyTokens(s.key), group: s.group };
+}
 
 const GROUPS: ShortcutBinding['group'][] = [
   'Navigation',
@@ -55,7 +47,7 @@ const GROUPS: ShortcutBinding['group'][] = [
 
 @customElement('crowclaw-shortcut-help')
 export class CrowClawShortcutHelp extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: contents;
       font-family: var(--font-sans);
@@ -120,8 +112,8 @@ export class CrowClawShortcutHelp extends LitElement {
     }
     .close:focus { outline: none; }
     .close:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 2px;
+      outline: var(--focus-ring);
+      outline-offset: var(--focus-ring-offset);
     }
 
     .search-wrap {
@@ -131,6 +123,7 @@ export class CrowClawShortcutHelp extends LitElement {
       padding: var(--sp-3) var(--sp-5);
       border-bottom: 1px solid var(--border);
     }
+    .search-wrap:focus-within { box-shadow: inset 0 -2px 0 var(--accent); }
     .search-input {
       flex: 1;
       background: transparent;
@@ -205,9 +198,8 @@ export class CrowClawShortcutHelp extends LitElement {
       color: var(--text-muted);
       font-size: var(--text-sm);
     }
-  `;
+  `];
 
-  /** Toggle visibility from the outside (Agent A7's keyboard listener). */
   @state() open = false;
   @state() private _query = '';
   @state() private _bindings: ShortcutBinding[] = [];
@@ -215,7 +207,6 @@ export class CrowClawShortcutHelp extends LitElement {
   @query('.search-input') private _input!: HTMLInputElement;
   @query('.panel') private _panel!: HTMLElement;
 
-  /** Public API mirroring command-palette so A7 can `.show()` / `.hide()`. */
   show(): void {
     if (this.open) return;
     this.open = true;
@@ -227,17 +218,19 @@ export class CrowClawShortcutHelp extends LitElement {
     if (!this.open) return;
     this.open = false;
     this._query = '';
+    this.dispatchEvent(new CustomEvent('crowclaw:close-shortcut-help', { bubbles: true, composed: true }));
+  }
+
+  firstUpdated(): void {
+    this.show();
   }
 
   private async _loadBindings(): Promise<void> {
     if (this._bindings.length > 0) return;
     try {
-      const mod: ShortcutsModule = await import('../lib/keyboard.js');
-      if (Array.isArray(mod.SHORTCUTS)) {
-        this._bindings = mod.SHORTCUTS;
-      }
+      const mod = await import('../lib/keyboard.js');
+      this._bindings = mod.SHORTCUTS.map(toBinding);
     } catch {
-      // A7 hasn't published SHORTCUTS yet — render empty state.
       this._bindings = [];
     }
   }

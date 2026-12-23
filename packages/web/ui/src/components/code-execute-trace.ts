@@ -1,5 +1,6 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 
 /**
  * v0.8.0 (#234) — Code-execute trace.
@@ -53,7 +54,7 @@ const INLINE_OUTPUT_LIMIT = 500;
 
 @customElement('crowclaw-code-execute-trace')
 export class CrowClawCodeExecuteTrace extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: block;
       font-family: var(--font-sans);
@@ -269,7 +270,7 @@ export class CrowClawCodeExecuteTrace extends LitElement {
       font-family: var(--font-mono);
       font-size: var(--text-xs);
     }
-  `;
+  `];
 
   /** Trace payload for the single code.execute invocation. */
   @property({ type: Object }) data: CodeExecuteTraceData | null = null;

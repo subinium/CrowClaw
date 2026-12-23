@@ -1,5 +1,6 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 
 /**
  * v0.7 (#180) — Live memory pipeline visualization.
@@ -45,7 +46,7 @@ export interface MemoryStreamEvent {
 
 @customElement('crowclaw-memory-stream')
 export class CrowClawMemoryStream extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: block;
       font-family: var(--font-sans);
@@ -218,7 +219,7 @@ export class CrowClawMemoryStream extends LitElement {
       color: var(--text-muted);
       flex-shrink: 0;
     }
-  `;
+  `];
 
   /** Stream of memory events, oldest first. The component renders newest-first internally. */
   @property({ type: Array }) events: MemoryStreamEvent[] = [];

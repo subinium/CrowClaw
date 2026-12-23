@@ -28,6 +28,7 @@
 
 import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import { baseStyles, controlStyles } from '../lib/shared-styles.js';
 import { api } from '../lib/api.js';
 import { showToast } from './toast.js';
 import './modal.js';
@@ -197,7 +198,7 @@ interface SetWebhookResponse {
 
 @customElement('crowclaw-platform-wizard')
 export class CrowClawPlatformWizard extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, controlStyles, css`
     :host {
       display: contents;
     }
@@ -250,20 +251,8 @@ export class CrowClawPlatformWizard extends LitElement {
     }
 
     .form-input {
-      width: 100%;
-      background: var(--surface-1);
-      border: 1px solid var(--border);
-      color: var(--text);
       font-family: var(--font-mono);
       font-size: var(--text-xs);
-      padding: var(--sp-2) var(--sp-3);
-      border-radius: var(--radius-sm);
-      outline: none;
-      transition: border-color var(--duration-fast) var(--ease-spring);
-    }
-
-    .form-input:focus {
-      border-color: var(--accent);
     }
 
     .alert {
@@ -343,7 +332,7 @@ export class CrowClawPlatformWizard extends LitElement {
       font-size: var(--text-sm);
       color: var(--text);
     }
-  `;
+  `];
 
   /** Which platform this wizard is configuring */
   @property({ type: String })

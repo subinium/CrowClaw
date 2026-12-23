@@ -14,6 +14,7 @@
 
 import { LitElement, html, css } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 
 const SHARED_STYLES = css`
   :host {
@@ -61,6 +62,7 @@ const SHARED_STYLES = css`
 @customElement('crowclaw-skeleton-line')
 export class CrowClawSkeletonLine extends LitElement {
   static styles = [
+    baseStyles,
     SHARED_STYLES,
     css`
       .line {
@@ -100,6 +102,7 @@ export class CrowClawSkeletonLine extends LitElement {
 @customElement('crowclaw-skeleton-card')
 export class CrowClawSkeletonCard extends LitElement {
   static styles = [
+    baseStyles,
     SHARED_STYLES,
     css`
       .card {
@@ -145,6 +148,7 @@ export class CrowClawSkeletonCard extends LitElement {
 @customElement('crowclaw-skeleton-list')
 export class CrowClawSkeletonList extends LitElement {
   static styles = [
+    baseStyles,
     SHARED_STYLES,
     css`
       .list {

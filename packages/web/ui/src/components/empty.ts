@@ -1,5 +1,6 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 
 /**
  * `<crowclaw-empty>` — shared empty-state card with illustration + CTA.
@@ -23,7 +24,7 @@ import { customElement, property } from 'lit/decorators.js';
  */
 @customElement('crowclaw-empty')
 export class CrowClawEmpty extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: flex;
       flex-direction: column;
@@ -85,7 +86,7 @@ export class CrowClawEmpty extends LitElement {
       opacity: 0.85;
       transform: scale(0.98);
     }
-  `;
+  `];
 
   @property({ type: String }) icon = '';
   @property({ type: String }) title = '';

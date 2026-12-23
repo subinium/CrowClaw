@@ -1,5 +1,6 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 
 export interface StepEntry {
   tool: string;
@@ -10,7 +11,7 @@ export interface StepEntry {
 
 @customElement('crowclaw-step-feed')
 export class CrowClawStepFeed extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: block;
       font-family: var(--font-sans);
@@ -144,7 +145,7 @@ export class CrowClawStepFeed extends LitElement {
     .step.running {
       border-color: var(--accent-border);
     }
-  `;
+  `];
 
   @property({ type: Array }) steps: StepEntry[] = [];
 

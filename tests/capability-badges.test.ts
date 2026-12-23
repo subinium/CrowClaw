@@ -138,8 +138,9 @@ describe('capability badges', () => {
       expect(DASHBOARD_HTML).toContain('crowclaw-sidebar');
     });
 
-    it('includes crowclaw-agent-view for capability details', () => {
-      expect(DASHBOARD_HTML).toContain('crowclaw-agent-view');
+    // The Agent surface lives under Settings since v0.8.1.
+    it('includes crowclaw-settings-view for capability details', () => {
+      expect(DASHBOARD_HTML).toContain('crowclaw-settings-view');
     });
   });
 
@@ -148,8 +149,8 @@ describe('capability badges', () => {
       expect(DASHBOARD_HTML).toContain('crowclaw-sidebar');
     });
 
-    it('crowclaw-agent-view handles capability display', () => {
-      expect(DASHBOARD_HTML).toContain('crowclaw-agent-view');
+    it('crowclaw-settings-view handles capability display', () => {
+      expect(DASHBOARD_HTML).toContain('crowclaw-settings-view');
     });
 
     it('fetches system status which includes capability data', () => {
@@ -162,8 +163,8 @@ describe('capability badges', () => {
       expect(DASHBOARD_HTML).toContain('crowclaw-sidebar');
     });
 
-    it('has agent view for capability details', () => {
-      expect(DASHBOARD_HTML).toContain('crowclaw-agent-view');
+    it('has settings view for capability details', () => {
+      expect(DASHBOARD_HTML).toContain('crowclaw-settings-view');
     });
   });
 

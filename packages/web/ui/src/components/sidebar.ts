@@ -1,22 +1,38 @@
-import { LitElement, html, css, nothing } from 'lit';
+import { LitElement, html, css, nothing, svg, type SVGTemplateResult } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
+import { useT, type Locale, type TranslationKey } from '../lib/i18n.js';
+
+const ICONS = {
+  chat: svg`<path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5z" />`,
+  connect: svg`<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />`,
+  automate: svg`<polygon points="5 3 19 12 5 21 5 3" />`,
+  settings: svg`<circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />`,
+} satisfies Record<string, SVGTemplateResult>;
+
+export interface NavItem {
+  /** Hash route, also the `view-change` event detail. */
+  view: string;
+  labelKey: TranslationKey;
+  icon: SVGTemplateResult;
+  /** Which counter property feeds the badge, if any. */
+  badge?: 'sessionCount' | 'jobCount';
+}
 
 /**
- * #246 Phase A: dropped `'agent'` — the standalone Agent surface was merged
- * into Settings → Agent in v0.8.1. The sidebar nav and the orchestrator
- * (`app.ts`) share this union so a stale view name is a build error.
+ * Primary navigation, in order. Adding a surface is one entry here plus one
+ * in SHELL_VIEWS (app.ts). Hidden routes such as #design are not listed.
  */
-export type ViewName = 'chat' | 'connect' | 'automate' | 'settings';
-
-interface NavItem {
-  view: ViewName;
-  label: string;
-  badge?: number;
-}
+export const NAV_ITEMS: readonly NavItem[] = [
+  { view: 'chat', labelKey: 'nav.chat', icon: ICONS.chat, badge: 'sessionCount' },
+  { view: 'connect', labelKey: 'nav.connect', icon: ICONS.connect },
+  { view: 'automate', labelKey: 'nav.automate', icon: ICONS.automate, badge: 'jobCount' },
+  { view: 'settings', labelKey: 'nav.settings', icon: ICONS.settings },
+];
 
 @customElement('crowclaw-sidebar')
 export class CrowClawSidebar extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: flex;
       flex-direction: column;
@@ -65,8 +81,11 @@ export class CrowClawSidebar extends LitElement {
       padding: var(--sp-2) var(--sp-3);
       font-size: var(--text-sm);
       color: var(--text-muted);
+      text-decoration: none;
       cursor: pointer;
-      transition: all var(--duration-fast) var(--ease-spring);
+      transition:
+        color var(--duration-fast) var(--ease-standard),
+        background var(--duration-fast) var(--ease-standard);
       border-radius: var(--radius-sm);
       border-left: 3px solid transparent;
       position: relative;
@@ -74,7 +93,12 @@ export class CrowClawSidebar extends LitElement {
 
     .nav-item:hover {
       color: var(--text);
-      background: var(--surface-1);
+      background: var(--tint-hover);
+    }
+
+    .nav-item:focus-visible {
+      outline: var(--focus-ring);
+      outline-offset: calc(var(--focus-ring-offset) * -1);
     }
 
     .nav-item.active {
@@ -88,9 +112,12 @@ export class CrowClawSidebar extends LitElement {
     }
 
     .nav-item svg {
-      width: 18px;
-      height: 18px;
+      width: 16px;
+      height: 16px;
       flex-shrink: 0;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
     }
 
     .nav-label {
@@ -105,7 +132,7 @@ export class CrowClawSidebar extends LitElement {
       min-width: 18px;
       height: 18px;
       padding: 0 var(--sp-1-5);
-      border-radius: 9px;
+      border-radius: var(--radius-pill);
       font-size: var(--text-2xs);
       font-weight: var(--weight-semibold);
       font-family: var(--font-mono);
@@ -158,10 +185,14 @@ export class CrowClawSidebar extends LitElement {
       font-size: var(--text-2xs);
       letter-spacing: 0.2px;
     }
-  `;
+  `];
 
+  /** Active route; may be a hidden one (e.g. design) that matches no item. */
   @property({ type: String, reflect: true, attribute: 'current-view' })
-  currentView: ViewName = 'chat';
+  currentView = 'chat';
+
+  @property({ type: String })
+  locale: Locale = 'en';
 
   @property({ type: String, reflect: true, attribute: 'connection-status' })
   connectionStatus: 'connecting' | 'connected' | 'error' = 'connecting';
@@ -178,21 +209,6 @@ export class CrowClawSidebar extends LitElement {
   @property({ type: String, attribute: 'model-name' })
   modelName = '';
 
-  /**
-   * v0.8.1 (#246 Phase A): top-nav has four primary surfaces — Chat,
-   * Connect, Automate, Settings. The standalone Agent view was merged
-   * into Settings → Agent in the same release, so it no longer needs
-   * its own slot in the sidebar.
-   */
-  private get _navItems(): NavItem[] {
-    return [
-      { view: 'chat', label: 'Chat', badge: this.sessionCount },
-      { view: 'connect', label: 'Connect' },
-      { view: 'automate', label: 'Automate', badge: this.jobCount },
-      { view: 'settings', label: 'Settings' },
-    ];
-  }
-
   render() {
     return html`
       <div class="logo">
@@ -200,14 +216,14 @@ export class CrowClawSidebar extends LitElement {
         <span>CrowClaw</span>
       </div>
 
-      <nav class="nav">
-        ${this._navItems.map((item) => this._renderNavItem(item))}
+      <nav class="nav" aria-label="Primary">
+        ${NAV_ITEMS.map((item) => this._renderNavItem(item))}
       </nav>
 
       <div class="footer">
         <div class="footer-row">
           <div class="led ${this._ledClass}"></div>
-          <span>${this._statusLabel}</span>
+          <span>${this._statusLabel(useT(this.locale))}</span>
         </div>
         ${this.toolCount > 0 || this.modelName
           ? html`
@@ -216,10 +232,7 @@ export class CrowClawSidebar extends LitElement {
               </div>
             `
           : nothing}
-        <!-- #246 Phase B: app-shell-level footer extras (transport badge,
-             presence panel, pair-device, sign-out) project through this
-             slot. Keeping them in the orchestrator's render avoids
-             plumbing API state and event handlers into the sidebar. -->
+        <!-- Shell-owned extras (transport, presence, pairing, sign-out). -->
         <slot name="footer-extras"></slot>
       </div>
     `;
@@ -227,30 +240,26 @@ export class CrowClawSidebar extends LitElement {
 
   private _renderNavItem(item: NavItem) {
     const isActive = this.currentView === item.view;
+    const badge = item.badge ? this[item.badge] : 0;
     return html`
-      <div
+      <a
         class="nav-item ${isActive ? 'active' : ''}"
-        role="button"
-        tabindex="0"
+        href="#${item.view}"
         aria-current=${isActive ? 'page' : 'false'}
-        @click=${() => this._onNav(item.view)}
-        @keydown=${(e: KeyboardEvent) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            this._onNav(item.view);
-          }
+        @click=${(e: MouseEvent) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+          e.preventDefault();
+          this._onNav(item.view);
         }}
       >
-        ${this._iconFor(item.view)}
-        <span class="nav-label">${item.label}</span>
-        ${item.badge && item.badge > 0
-          ? html`<span class="badge">${item.badge}</span>`
-          : nothing}
-      </div>
+        <svg viewBox="0 0 24 24" aria-hidden="true">${item.icon}</svg>
+        <span class="nav-label">${useT(this.locale)(item.labelKey)}</span>
+        ${badge > 0 ? html`<span class="badge">${badge}</span>` : nothing}
+      </a>
     `;
   }
 
-  private _onNav(view: ViewName) {
+  private _onNav(view: string) {
     this.currentView = view;
     this.dispatchEvent(
       new CustomEvent('view-change', {
@@ -272,29 +281,14 @@ export class CrowClawSidebar extends LitElement {
     }
   }
 
-  private get _statusLabel(): string {
+  private _statusLabel(t: ReturnType<typeof useT>): string {
     switch (this.connectionStatus) {
       case 'connected':
-        return 'Connected';
+        return t('nav.status.connected');
       case 'error':
-        return 'Error';
+        return t('nav.status.error');
       default:
-        return 'Connecting';
-    }
-  }
-
-  // ---- SVG Icons (inline) ----
-
-  private _iconFor(view: ViewName) {
-    switch (view) {
-      case 'chat':
-        return this._chatIcon;
-      case 'connect':
-        return this._connectIcon;
-      case 'automate':
-        return this._automateIcon;
-      case 'settings':
-        return this._settingsIcon;
+        return t('nav.status.connecting');
     }
   }
 
@@ -304,40 +298,6 @@ export class CrowClawSidebar extends LitElement {
       <path
         d="M8 10.5C8 9.67 8.67 9 9.5 9h9c.83 0 1.5.67 1.5 1.5v5c0 .83-.67 1.5-1.5 1.5H16l-3 2.5V17H9.5C8.67 17 8 16.33 8 15.5v-5z"
         class="logo-fg"
-      />
-    </svg>`;
-  }
-
-  private get _chatIcon() {
-    return html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-      <path
-        d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5z"
-      />
-    </svg>`;
-  }
-
-  private get _connectIcon() {
-    return html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-      <path
-        d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"
-      />
-      <path
-        d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"
-      />
-    </svg>`;
-  }
-
-  private get _automateIcon() {
-    return html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-      <polygon points="5 3 19 12 5 21 5 3" />
-    </svg>`;
-  }
-
-  private get _settingsIcon() {
-    return html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-      <circle cx="12" cy="12" r="3" />
-      <path
-        d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
       />
     </svg>`;
   }

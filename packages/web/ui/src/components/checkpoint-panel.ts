@@ -25,6 +25,7 @@
  */
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 import { api, ApiError } from '../lib/api.js';
 import { showToast } from './toast.js';
 
@@ -70,7 +71,7 @@ const timeAgo = (date: string): string => {
 
 @customElement('crowclaw-checkpoint-panel')
 export class CrowClawCheckpointPanel extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: block;
       font-family: var(--font-sans);
@@ -151,11 +152,10 @@ export class CrowClawCheckpointPanel extends LitElement {
       color: var(--text);
       font-size: var(--text-xs);
       font-family: inherit;
-      outline: none;
       border-radius: var(--radius-sm);
     }
 
-    .save-row input:focus { border-color: var(--accent); }
+    .save-row input:focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; }
     .save-row input::placeholder { color: var(--text-muted); }
 
     .save-btn {
@@ -276,7 +276,7 @@ export class CrowClawCheckpointPanel extends LitElement {
       opacity: 0.4;
       cursor: not-allowed;
     }
-  `;
+  `];
 
   /** Visible state — toggled by parent. */
   @property({ type: Boolean, reflect: true })

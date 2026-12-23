@@ -11,13 +11,14 @@
 
 import { LitElement, html, css } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 
 export type StatusDotStatus = 'running' | 'ok' | 'warn' | 'error' | 'idle' | 'paused';
 export type StatusDotSize = 'sm' | 'md';
 
 @customElement('crowclaw-status-dot')
 export class CrowClawStatusDot extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: inline-flex;
       align-items: center;
@@ -69,7 +70,7 @@ export class CrowClawStatusDot extends LitElement {
     @media (prefers-reduced-motion: reduce) {
       .dot.pulse::after { animation: none; opacity: 0; }
     }
-  `;
+  `];
 
   @property({ type: String, reflect: true })
   status: StatusDotStatus = 'idle';

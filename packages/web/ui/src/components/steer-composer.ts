@@ -20,6 +20,7 @@
  */
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state, query } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 import { api, ApiError } from '../lib/api.js';
 import { showToast } from './toast.js';
 
@@ -30,7 +31,7 @@ interface SteerResponse {
 
 @customElement('crowclaw-steer-composer')
 export class CrowClawSteerComposer extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: block;
       font-family: var(--font-sans);
@@ -94,7 +95,6 @@ export class CrowClawSteerComposer extends LitElement {
       color: var(--text);
       font-size: var(--text-sm);
       font-family: inherit;
-      outline: none;
       border-radius: var(--radius-sm);
       resize: vertical;
       line-height: 1.5;
@@ -103,6 +103,8 @@ export class CrowClawSteerComposer extends LitElement {
 
     textarea:focus {
       border-color: var(--warn);
+      outline: 1px solid var(--warn);
+      outline-offset: 0;
     }
 
     textarea::placeholder {
@@ -152,7 +154,7 @@ export class CrowClawSteerComposer extends LitElement {
       opacity: 0.4;
       cursor: not-allowed;
     }
-  `;
+  `];
 
   /** When true, the panel is rendered + animates in. */
   @property({ type: Boolean, reflect: true })

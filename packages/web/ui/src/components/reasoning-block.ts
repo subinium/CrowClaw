@@ -1,5 +1,6 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 
 /**
  * v0.8.0 (#231) — `<crowclaw-reasoning-block>`.
@@ -24,7 +25,7 @@ import { customElement, property, state } from 'lit/decorators.js';
  */
 @customElement('crowclaw-reasoning-block')
 export class CrowClawReasoningBlock extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: block;
       font-family: var(--font-sans);
@@ -66,7 +67,7 @@ export class CrowClawReasoningBlock extends LitElement {
     }
 
     button.toggle:focus-visible {
-      outline: 2px solid var(--accent);
+      outline: var(--focus-ring);
       outline-offset: -2px;
     }
 
@@ -129,7 +130,7 @@ export class CrowClawReasoningBlock extends LitElement {
       color: var(--text-muted);
       font-style: italic;
     }
-  `;
+  `];
 
   /** Reasoning tag (e.g. `plan`, `reasoning`, `reflection`, `thinking`). */
   @property({ type: String }) tag = '';

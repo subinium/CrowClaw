@@ -1,6 +1,6 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
-import { cardStyles, tagStyles, formStyles, sectionStyles } from '../lib/shared-styles.js';
+import { baseStyles, cardStyles, tagStyles, formStyles, sectionStyles } from '../lib/shared-styles.js';
 import { api } from '../lib/api.js';
 import { showToast } from '../components/toast.js';
 // v0.8.1 #244 #246 — primitive component library: register custom elements
@@ -135,6 +135,7 @@ const formatDuration = (ms: number): string => {
 @customElement('crowclaw-automate-view')
 export class AutomateView extends LitElement {
   static styles = [
+    baseStyles,
     cardStyles,
     tagStyles,
     formStyles,
@@ -364,23 +365,6 @@ export class AutomateView extends LitElement {
         cursor: pointer;
       }
 
-      .form-select {
-        width: 100%;
-        padding: var(--sp-2) var(--sp-3);
-        border: 1px solid var(--border);
-        background: var(--surface-1);
-        color: var(--text);
-        font-size: var(--text-sm);
-        font-family: var(--font-sans);
-        outline: none;
-        border-radius: var(--radius-sm);
-        transition: border-color var(--duration-fast);
-      }
-
-      .form-select:focus {
-        border-color: var(--accent);
-      }
-
       /* History table */
       .history-table {
         width: 100%;
@@ -428,7 +412,7 @@ export class AutomateView extends LitElement {
       .output-expanded {
         display: none;
         padding: var(--sp-3);
-        background: var(--backdrop);
+        background: var(--surface-inset);
         border: 1px solid var(--border);
         border-top: none;
         font-family: var(--font-mono);

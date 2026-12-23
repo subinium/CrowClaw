@@ -1,5 +1,6 @@
 import { LitElement, html, css } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 
 /**
  * Issue #175: Persistent header pill that surfaces DEMO mode when the runtime
@@ -11,7 +12,7 @@ import { customElement, property } from 'lit/decorators.js';
  */
 @customElement('crowclaw-demo-badge')
 export class CrowClawDemoBadge extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: inline-flex;
       align-items: center;
@@ -83,7 +84,7 @@ export class CrowClawDemoBadge extends LitElement {
         transform: scale(0.85);
       }
     }
-  `;
+  `];
 
   /**
    * When false the badge renders nothing. Parent sets this from

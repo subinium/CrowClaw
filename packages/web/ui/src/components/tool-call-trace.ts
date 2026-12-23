@@ -1,5 +1,6 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 
 /**
  * v0.7 (#179) — Real-time tool execution trace.
@@ -50,7 +51,7 @@ const INLINE_OUTPUT_LIMIT = 500;
 
 @customElement('crowclaw-tool-call-trace')
 export class CrowClawToolCallTrace extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: block;
       font-family: var(--font-sans);
@@ -221,7 +222,7 @@ export class CrowClawToolCallTrace extends LitElement {
       color: var(--error);
       border-color: var(--error-border);
     }
-  `;
+  `];
 
   /** The single trace entry to render. */
   @property({ type: Object }) entry: ToolTraceEntry | null = null;

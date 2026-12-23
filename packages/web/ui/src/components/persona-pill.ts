@@ -1,5 +1,6 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import { baseStyles } from '../lib/shared-styles.js';
 import { api, ApiError } from '../lib/api.js';
 import { showToast } from './toast.js';
 
@@ -81,7 +82,7 @@ export const personaPillLabel = (active: string | null | undefined): string => {
 
 @customElement('crowclaw-persona-pill')
 export class CrowClawPersonaPill extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, css`
     :host {
       display: inline-flex;
       align-items: center;
@@ -112,7 +113,7 @@ export class CrowClawPersonaPill extends LitElement {
     }
 
     .pill:focus-visible {
-      outline: 2px solid var(--accent);
+      outline: var(--focus-ring);
       outline-offset: 1px;
     }
 
@@ -401,7 +402,7 @@ export class CrowClawPersonaPill extends LitElement {
       color: var(--text-muted);
       font-style: italic;
     }
-  `;
+  `];
 
   /**
    * Optional explicit active-name prop — the parent shell can pass this so

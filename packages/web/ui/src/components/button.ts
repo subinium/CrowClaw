@@ -19,13 +19,18 @@
 import { LitElement, html, css } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
+import { baseStyles } from '../lib/shared-styles.js';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
 @customElement('crowclaw-button')
 export class CrowClawButton extends LitElement {
-  static styles = css`
+  /* host.focus() (e.g. from a dialog's initial-focus logic) lands on the
+     inner <button>. */
+  static shadowRootOptions = { ...LitElement.shadowRootOptions, delegatesFocus: true };
+
+  static styles = [baseStyles, css`
     :host {
       display: inline-flex;
       font-family: var(--font-sans);
@@ -162,7 +167,7 @@ export class CrowClawButton extends LitElement {
       .spinner { animation-duration: 2s; }
       button { transition: none; }
     }
-  `;
+  `];
 
   @property({ type: String, reflect: true })
   variant: ButtonVariant = 'primary';

@@ -258,8 +258,8 @@ describe('Config Presets', () => {
       expect(DASHBOARD_HTML).toContain('/api/presets');
     });
 
-    it('should contain crowclaw-agent-view which manages presets', () => {
-      expect(DASHBOARD_HTML).toContain('crowclaw-agent-view');
+    it('should contain crowclaw-settings-view which manages presets', () => {
+      expect(DASHBOARD_HTML).toContain('crowclaw-settings-view');
     });
 
     it('should contain crowclaw-modal for preset creation', () => {

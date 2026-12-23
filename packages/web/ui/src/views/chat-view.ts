@@ -10,7 +10,7 @@ import '@lit-labs/virtualizer';
 import { api } from '../lib/api.js';
 import { streamMessage, type StreamCallbacks } from '../lib/sse.js';
 import { renderMarkdown, highlightCodeBlocks, attachCopyHandlers } from '../lib/markdown.js';
-import { buttonStyles } from '../lib/shared-styles.js';
+import { baseStyles, codeStyles } from '../lib/shared-styles.js';
 import { showToast } from '../components/toast.js';
 // v0.7.0 #193/#194/#195 — register the new session-action components and
 // pull in their public types for typed props.
@@ -165,7 +165,8 @@ const MESSAGE_RENDER_INCREMENT = 200;
 @customElement('crowclaw-chat-view')
 export class ChatView extends LitElement {
   static styles = [
-    buttonStyles,
+    baseStyles,
+    codeStyles,
     css`
       :host { display: flex; width: 100%; height: 100%; }
 
@@ -198,11 +199,10 @@ export class ChatView extends LitElement {
         color: var(--text);
         font-size: var(--text-xs);
         font-family: inherit;
-        outline: none;
         border-radius: var(--radius-sm);
       }
 
-      .sess-hdr input:focus { border-color: var(--accent); }
+      .sess-hdr input:focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; }
       .sess-hdr input::placeholder { color: var(--text-muted); }
 
       .sess-filter-row {
@@ -212,6 +212,8 @@ export class ChatView extends LitElement {
         padding: 0 var(--sp-3) var(--sp-3);
         border-bottom: 1px solid var(--border);
       }
+
+      .sess-filter-row select:focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; }
 
       .sess-filter-row select {
         flex: 1;
@@ -275,8 +277,8 @@ export class ChatView extends LitElement {
 
       .sess-item:hover { background: var(--surface-1); }
       .sess-item.active { background: var(--accent-soft); border-left: 2px solid var(--accent); }
-      .sess-item.focused { outline: 2px solid var(--accent); outline-offset: -2px; }
-      .sess-item:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+      .sess-item.focused { outline: var(--focus-ring); outline-offset: -2px; }
+      .sess-item:focus { outline: var(--focus-ring); outline-offset: -2px; }
       .sess-item.selected { background: var(--accent-soft); border-left: 2px solid var(--accent); }
 
       /* v0.8.4 (#192-UI): preview tooltip pinned to the right edge of the
@@ -512,11 +514,10 @@ export class ChatView extends LitElement {
         color: var(--text);
         font-size: var(--text-xs);
         font-family: inherit;
-        outline: none;
         border-radius: var(--radius-sm);
       }
 
-      .steer-overlay input:focus { border-color: var(--info); }
+      .steer-overlay input:focus { border-color: var(--info); outline: 1px solid var(--info); outline-offset: 0; }
 
       /* v0.7.0 #193: sticky bottom-of-stream Steer affordance. The wrap
          hugs the bottom of the messages list so the button + composer
@@ -560,9 +561,11 @@ export class ChatView extends LitElement {
         color: var(--text);
         font-size: var(--text-xs);
         font-family: inherit;
-        outline: none;
         border-radius: var(--radius-sm);
       }
+
+      .search-overlay input:focus,
+      .rename-overlay input:focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; }
 
       .search-results {
         max-height: 160px;
@@ -613,7 +616,6 @@ export class ChatView extends LitElement {
         color: var(--text);
         font-size: var(--text-xs);
         font-family: inherit;
-        outline: none;
         border-radius: var(--radius-sm);
       }
 
@@ -724,12 +726,11 @@ export class ChatView extends LitElement {
         color: var(--text);
         font-size: var(--text-sm);
         font-family: inherit;
-        outline: none;
         border-radius: var(--radius-sm);
         resize: vertical;
         line-height: 1.5;
       }
-      .msg-edit-wrap textarea:focus { border-color: var(--accent); }
+      .msg-edit-wrap textarea:focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; }
       .msg-edit-actions {
         display: flex;
         gap: var(--sp-1-5);
@@ -847,35 +848,7 @@ export class ChatView extends LitElement {
         font-size: 0.9em;
         border-radius: 3px;
       }
-      .md .code-block {
-        position: relative;
-        margin: var(--sp-2) 0;
-      }
-      .md pre.md-pre {
-        background: var(--backdrop);
-        border: 1px solid var(--border);
-        padding: var(--sp-3);
-        overflow-x: auto;
-        font-family: var(--font-mono);
-        font-size: var(--text-xs);
-        line-height: 1.5;
-        border-radius: var(--radius-sm);
-      }
-      .md .code-copy {
-        position: absolute;
-        top: 6px;
-        right: 6px;
-        font-size: var(--text-2xs);
-        padding: var(--sp-0-5) var(--sp-2);
-        opacity: 0.3;
-        background: var(--surface-1);
-        border: 1px solid var(--border);
-        color: var(--text-muted);
-        cursor: pointer;
-        border-radius: var(--radius-sm);
-        font-family: inherit;
-      }
-      .md .code-copy:hover { opacity: 0.8; }
+      /* Code blocks and syntax colors come from codeStyles. */
 
       /* Tool Step */
       .tool-step {
@@ -987,7 +960,6 @@ export class ChatView extends LitElement {
         color: var(--text);
         font-size: var(--text-sm);
         font-family: inherit;
-        outline: none;
         border-radius: var(--radius-md);
         transition: border-color var(--duration-fast);
         resize: none;
@@ -997,7 +969,7 @@ export class ChatView extends LitElement {
         line-height: 1.5;
       }
 
-      .chat-input textarea:focus { border-color: var(--accent); }
+      .chat-input textarea:focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; }
       .chat-input textarea::placeholder { color: var(--text-muted); }
 
       .send-btn {
@@ -1232,13 +1204,12 @@ export class ChatView extends LitElement {
         color: var(--accent);
         background: var(--surface-2);
         border: 1px solid var(--border);
-        border-radius: 999px;
+        border-radius: var(--radius-pill);
         cursor: pointer;
       }
       .skill-chip:hover,
       .skill-chip:focus-visible {
         background: var(--surface-1);
-        outline: none;
         border-color: var(--accent);
       }
       .skill-chip .chip-icon {

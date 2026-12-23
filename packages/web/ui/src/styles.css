@@ -25,6 +25,8 @@
   --surface-2: #1c1c25;
   --border: #2a2a35;
   --border-strong: #3a3a48;
+  /* Recessed wells: code blocks, logs, raw JSON. */
+  --surface-inset: #07070b;
   /* Input/select/textarea outline; >= 3:1 against --surface-1 (WCAG 1.4.11). */
   --control-border: #62626f;
   /* Scrim behind modals and the mobile drawer. */
@@ -72,6 +74,14 @@
   --warn-border: color-mix(in srgb, var(--warn) 30%, transparent);
   --info-soft: color-mix(in srgb, var(--info) 10%, transparent);
   --info-border: color-mix(in srgb, var(--info) 30%, transparent);
+
+  /* ----- Syntax highlighting (code blocks only) ----- */
+  --syntax-keyword: #8fb3ff;
+  --syntax-string: #9fd8a5;
+  --syntax-number: #f2c27b;
+  --syntax-function: #7fd3f7;
+  --syntax-type: #d7b4ff;
+  --syntax-comment: #7c7c86;
 
   /* ----- Text ----- */
   --text: #f5f5f7;
@@ -168,6 +178,7 @@
   --surface-2: #eef1f6;
   --border: #d8dee8;
   --border-strong: #b8c1cf;
+  --surface-inset: #f1f4f8;
   --control-border: #7d8799;
   --backdrop: rgba(15, 23, 42, 0.28);
 
@@ -186,6 +197,13 @@
   --error-strong: #b42318;
   --error-strong-hover: #912018;
   --on-error: #ffffff;
+
+  --syntax-keyword: #1d4ed8;
+  --syntax-string: #15803d;
+  --syntax-number: #b45309;
+  --syntax-function: #0e7490;
+  --syntax-type: #7e22ce;
+  --syntax-comment: #4b5563;
 
   --text: #111827;
   --text-muted: #4b5563;
@@ -228,7 +246,7 @@ a:hover {
 }
 
 /* Light-DOM focus ring. Shadow roots get the same rule from
-   focusStyles in lib/shared-styles.ts. */
+   baseStyles in lib/shared-styles.ts. */
 *:focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
