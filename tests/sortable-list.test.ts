@@ -184,6 +184,7 @@ describe('sortable-list styling contract', () => {
       'surface-1', 'surface-2', 'border', 'border-strong', 'accent', 'accent-soft', 'text', 'text-muted',
       'sp-1', 'sp-2', 'sp-3', 'sp-4', 'sp-5', 'sp-6', 'radius-sm', 'radius-md', 'radius-lg',
       'shadow-md', 'duration-fast', 'ease-spring', 'font-mono',
+      'z-raised', 'control-sm', 'control-md', 'focus-ring', 'focus-ring-offset',
     ]);
     const used = [...source.matchAll(/var\(--([a-z0-9-]+)/g)].map((m) => m[1]!);
     expect(used.length).toBeGreaterThan(0);

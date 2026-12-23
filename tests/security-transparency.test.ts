@@ -300,6 +300,8 @@ describe('RateLimiter', () => {
       env: {
         ...(globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process?.env,
         CROWCLAW_DASHBOARD_TOKEN: rlToken,
+        // Authenticated callers get their own budget (default 600/min).
+        CROWCLAW_API_RATE_LIMIT_AUTHENTICATED: '100',
       },
     };
     const { createNodeRuntime } = await import('../packages/runtime-node/src/index.js');
