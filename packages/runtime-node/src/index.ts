@@ -5,7 +5,7 @@ import { installOpenTelemetryBridge, observeRuntimeTelemetryEvent } from './otel
 import { SessionMutex } from './session-mutex.js';
 import { EventBus } from './event-bus.js';
 import { InMemoryGatewayIdempotencyStore, WsAuthRateLimiter, setAclEventSink } from '@crowclaw/gateway';
-import { LearningPipeline, InMemorySkillStore, SkillRegistry, createLlmSkillExtractor } from '@crowclaw/learning';
+import { LearningPipeline, SkillRegistry, createLlmSkillExtractor } from '@crowclaw/learning';
 import { McpClient, McpHttpTransport } from '@crowclaw/mcp';
 import { MemoryService, InMemoryMemoryProvider, memoryProviderFromPluginRegistry, type MemoryProvider } from '@crowclaw/memory';
 import { UserModelService } from '@crowclaw/memory';

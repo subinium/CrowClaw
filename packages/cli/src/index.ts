@@ -171,7 +171,8 @@ export type CliCommandName =
   | 'update'       // #332: crowclaw update [--check] [--backup]
   | 'debug-share' // sibling Agent A — registered here so the dispatch table is complete
   // v0.10.0:
-  | 'tailnet';     // crowclaw tailnet status|serve|unserve|whois
+  | 'tailnet'      // crowclaw tailnet status|serve|unserve|whois
+  | 'harness';     // crowclaw harness export|import
 
 export interface ParsedCliCommand {
   command: CliCommandName;
@@ -235,6 +236,9 @@ export interface ParsedCliCommand {
   // v0.10.0: `crowclaw tailnet <subcommand> [...args]`; handler in `commands/tailnet.ts`.
   tailnetSubcommand?: string;
   tailnetArgs?: string[];
+  // `crowclaw harness <export|import> [...args]`; handler in `commands/harness.ts`.
+  harnessSubcommand?: string;
+  harnessArgs?: string[];
 }
 
 export interface CliRuntimeLike {
@@ -721,6 +725,14 @@ export function parseCliArgs(argv: string[]): ParsedCliCommand {
 
   // v0.10.0: `tailnet [status|serve|unserve|whois|help] [...args]`. Flags are
   // parsed by `commands/tailnet.ts` so this table stays small.
+  if (first === 'harness') {
+    return {
+      command: 'harness',
+      harnessSubcommand: rest[0],
+      harnessArgs: rest.slice(1),
+    };
+  }
+
   if (first === 'tailnet') {
     return {
       command: 'tailnet',
@@ -944,6 +956,8 @@ export function renderCliHelp(): string {
     '  tailnet serve       Expose CrowClaw on tailnet HTTPS via `tailscale serve` (--port --https --funnel --dry-run)',
     '  tailnet unserve     Remove the `tailscale serve` handler (--https 443)',
     '  tailnet whois <ip>  Show the Tailscale user and node behind a tailnet IP[:port]',
+    '  harness export [f]  Write the harness document (prompt order, models, skills, tools, presets) as JSON',
+    '  harness import <f>  Validate and apply a hand-edited harness document (--dry-run shows the diff only)',
     '  migrate import      Import Hermes/OpenClaw config, memories, personas, skills',
     '  mcp list            List connected MCP servers',
     '  mcp auth <provider> Authenticate with an MCP provider (github, slack, google)',
@@ -2075,6 +2089,15 @@ async function runFormattedTools(runtime: CliRuntimeLike): Promise<string> {
 
 // Helper: create authenticated request using CROWCLAW_DASHBOARD_TOKEN if available.
 // Used by all CLI functions that call runtime.fetch.
+async function runHarnessCli(runtime: CliRuntimeLike, parsed: ParsedCliCommand): Promise<{ output: string; exitCode: number }> {
+  const [{ runHarnessCommand }, fs] = await Promise.all([import('./commands/harness.js'), import('node:fs/promises')]);
+  return runHarnessCommand(runtime, parsed.harnessSubcommand, parsed.harnessArgs ?? [], {
+    readFile: (path) => fs.readFile(path, 'utf-8'),
+    writeFile: (path, content) => fs.writeFile(path, content, 'utf-8'),
+    buildRequest: cliRequest,
+  });
+}
+
 function cliRequest(url: string, init?: RequestInit): Request {
   const dashToken = (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process?.env?.CROWCLAW_DASHBOARD_TOKEN;
   const headers = new Headers(init?.headers);
@@ -3034,6 +3057,12 @@ export async function runCli(argv: string[], options: CliRunOptions = {}): Promi
 
   const runtime = options.runtime ?? await lazyCreateRuntime(runtimeOptionsForParsed(parsed, options.runtimeOptions));
 
+  if (parsed.command === 'harness') {
+    const result = await runHarnessCli(runtime, parsed);
+    if (result.exitCode !== 0) process.exitCode = result.exitCode;
+    return result.output;
+  }
+
   switch (parsed.command) {
     case 'status':
       return runStatus(runtime);
@@ -3837,6 +3866,15 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     case 'migrate': {
       const output = await runMigrateCommand(parsed);
       stdout.write(output + '\n');
+      return;
+    }
+
+    case 'harness': {
+      await applyConfigToEnv(argv);
+      const runtime = await lazyCreateRuntime(runtimeOptions);
+      const result = await runHarnessCli(runtime, parsed);
+      stdout.write(result.output + '\n');
+      if (result.exitCode !== 0) process.exitCode = result.exitCode;
       return;
     }
 
