@@ -109,6 +109,30 @@ export interface CreateHostBridgeOptions {
 }
 
 /**
+ * Map identifier-safe aliases (`web.fetch` -> `web_fetch`) to the canonical
+ * allowlisted name. Only allowlisted tools get aliases, so an alias can never
+ * widen what the sandbox may call. An alias is dropped when it is ambiguous
+ * (two allowed tools collapse to the same identifier) or when it is itself
+ * an allowed tool name, so exact names always win.
+ */
+export function buildUnderscoreAliases(allowedTools: readonly string[]): Record<string, string> {
+  const allowed = new Set(allowedTools);
+  const candidates = new Map<string, Set<string>>();
+  for (const name of allowed) {
+    const alias = name.replace(/[^a-zA-Z0-9_$]/g, '_');
+    if (alias === name || allowed.has(alias)) continue;
+    const targets = candidates.get(alias) ?? new Set<string>();
+    targets.add(name);
+    candidates.set(alias, targets);
+  }
+  const aliases: Record<string, string> = {};
+  for (const [alias, targets] of candidates) {
+    if (targets.size === 1) aliases[alias] = [...targets][0]!;
+  }
+  return aliases;
+}
+
+/**
  * The shim is loaded into the sandbox before user code. It defines a global
  * `tools` object whose methods translate to JSON-RPC requests dispatched
  * through `globalThis.__crowclawHostBridge`. The bridge function is JS, not
@@ -145,29 +169,25 @@ export function buildShimSource(allowedTools: string[]): string {
   // the actual allowlist at call time — that way `tools['web.search'](...)` for
   // a non-allowlisted tool surfaces the meaningful `Tool "X" is not in the
   // sandbox allowedTools list` error instead of a JS `undefined is not a
-  // function`. Pre-allowed names also get an underscored alias for ergonomics.
+  // function`.
+  //
+  // Underscore aliases (`tools.web_fetch`) must be resolved inside the `get`
+  // trap: a Proxy never consults properties assigned to its handler object,
+  // so the previous `__toolHandler[alias] = ...` assignments were dead and
+  // `web_fetch` reached the bridge verbatim, where the allowlist rejected it.
+  lines.push(`const __aliases = new Map(${JSON.stringify(Object.entries(buildUnderscoreAliases(allowedTools)))});`);
   lines.push('const __toolHandler = {');
   lines.push('  get(_target, prop) {');
   lines.push('    if (typeof prop !== "string") return undefined;');
-  lines.push('    return (args) => __invoke(prop, args);');
+  // Keep `tools` from looking like a thenable, otherwise `await tools` (or
+  // returning it from an async function) would invoke a tool named "then".
+  lines.push('    if (prop === "then") return undefined;');
+  lines.push('    const name = __aliases.get(prop) ?? prop;');
+  lines.push('    return (args) => __invoke(name, args);');
   lines.push('  },');
   lines.push('  has() { return true; }');
   lines.push('};');
   lines.push('const tools = new Proxy(Object.create(null), __toolHandler);');
-  // Underscore-aliased names: only built for explicitly allowed tools so the
-  // ergonomic `tools.web_fetch(...)` form continues to work for those, while
-  // any other identifier access still flows through the proxy and reaches the
-  // bridge's allowlist check.
-  for (const name of allowedTools) {
-    const alias = name.replace(/[^a-zA-Z0-9_$]/g, '_');
-    if (alias !== name) {
-      // Proxy intercepts `tools.alias` automatically via the `get` trap and
-      // dispatches to __invoke(alias, args). The bridge will reject `alias`
-      // unless the caller also added it to allowedTools — so we forward to
-      // the canonical dotted name explicitly here.
-      lines.push(`__toolHandler[${JSON.stringify(alias)}] = (args) => __invoke(${JSON.stringify(name)}, args);`);
-    }
-  }
   lines.push('globalThis.tools = tools;');
   return lines.join('\n');
 }
