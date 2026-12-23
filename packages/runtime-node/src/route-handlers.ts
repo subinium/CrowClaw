@@ -446,7 +446,6 @@ const DANGEROUS_ROUTES = [
   '/api/workspace/patchLines', '/api/workspace/patchText',
   '/api/workspace/patch', '/api/workspace/patch-text',
   '/api/scheduler/start', '/api/scheduler/stop',
-  '/api/mcp/connect', '/api/mcp/disconnect',
   '/api/mcp/servers',
   '/api/plugins/install', '/api/plugins/configure', '/api/plugins/uninstall',
   '/api/providers/config',
