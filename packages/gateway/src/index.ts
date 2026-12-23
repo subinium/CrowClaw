@@ -1,3 +1,5 @@
+import { constantTimeEqual } from '@crowclaw/shared';
+
 export type GatewayPlatform = 'webhook' | 'telegram' | 'discord' | 'slack' | 'whatsapp' | 'signal' | 'email' | 'matrix' | 'sms';
 
 export type GatewayPolicyTier = 'restricted' | 'balanced' | 'open';
@@ -1624,18 +1626,6 @@ function bytesToHex(bytes: Uint8Array): string {
   return [...bytes].map((value) => value.toString(16).padStart(2, '0')).join('');
 }
 
-function timingSafeEqual(left: string, right: string): boolean {
-  if (left.length !== right.length) {
-    return false;
-  }
-
-  let mismatch = 0;
-  for (let index = 0; index < left.length; index += 1) {
-    mismatch |= left.charCodeAt(index) ^ right.charCodeAt(index);
-  }
-  return mismatch === 0;
-}
-
 export async function buildSlackSignature(signingSecret: string, timestamp: string, body: string): Promise<string> {
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey(
@@ -1661,7 +1651,7 @@ export async function verifySlackSignature(input: SlackSignatureInput): Promise<
   }
 
   const expected = await buildSlackSignature(resolved, input.timestamp, input.body);
-  return timingSafeEqual(expected, input.signature);
+  return constantTimeEqual(expected, input.signature);
 }
 
 export function buildSlackEditPayload(input: { channel: string; text: string; ts: string; threadTs?: string }): SlackEditPayload {

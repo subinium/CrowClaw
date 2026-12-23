@@ -18,6 +18,9 @@
       "import": "./dist/platform-rate-limiter.js"
     }
   },
+  "dependencies": {
+    "@crowclaw/shared": "0.9.0"
+  },
   "files": [
     "dist"
   ],
