@@ -5417,6 +5417,7 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           );
         }
         configStore.setAgentConfig(agentValidation.patch as import('./config-store.js').AgentConfigPatch);
+        await configStore.flush();
         return Response.json({ ok: true, config: configStore.getAgentConfig() });
       }
 
