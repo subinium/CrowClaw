@@ -30,6 +30,7 @@ import './components/active-model-badge.js';
 import './views/chat-view.js';
 import './views/connect-view.js';
 import './views/automate-view.js';
+import './views/harness-view.js';
 import './views/settings-view.js';
 import './views/onboarding-view.js';     // #174 agent A1
 

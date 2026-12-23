@@ -116,7 +116,7 @@ export function fallbackRegisterCommandPalette(_parent: HTMLElement): CommandPal
  * primary surfaces plus onboarding. Bookmarks pointing at the legacy
  * `#agent` hash are redirected to `#settings` in the hash handlers below.
  */
-export type ViewName = 'chat' | 'connect' | 'automate' | 'settings' | 'onboarding';
+export type ViewName = 'chat' | 'connect' | 'automate' | 'harness' | 'settings' | 'onboarding';
 
 interface PairingEntry {
   platform: string;
@@ -811,7 +811,7 @@ export class CrowClawApp extends LitElement {
     // Agent surface — strip the sub-route here; the settings view picks up
     // the sub-tab via its own hash listener.
     const view = raw.split('/')[0] as ViewName;
-    if (['chat', 'connect', 'automate', 'settings', 'onboarding'].includes(view)) {
+    if (['chat', 'connect', 'automate', 'harness', 'settings', 'onboarding'].includes(view)) {
       this.currentView = view;
     }
   };
@@ -931,7 +931,7 @@ export class CrowClawApp extends LitElement {
       // did not, fall back to the chat view as the safe default.
       const raw = location.hash.slice(1);
       const view = raw.split('/')[0] as ViewName;
-      if (['chat', 'connect', 'automate', 'settings'].includes(view)) {
+      if (['chat', 'connect', 'automate', 'harness', 'settings'].includes(view)) {
         this.currentView = view;
       } else {
         this.currentView = 'chat';
@@ -979,7 +979,7 @@ export class CrowClawApp extends LitElement {
       this.currentView = 'settings';
     } else {
       const view = raw.split('/')[0] as ViewName;
-      if (['chat', 'connect', 'automate', 'settings', 'onboarding'].includes(view)) {
+      if (['chat', 'connect', 'automate', 'harness', 'settings', 'onboarding'].includes(view)) {
         this.currentView = view;
       }
     }
@@ -1577,6 +1577,9 @@ export class CrowClawApp extends LitElement {
                       </div>
                       <div class="vw ${this.currentView === 'automate' ? 'on' : ''}">
                         <crowclaw-automate-view></crowclaw-automate-view>
+                      </div>
+                      <div class="vw ${this.currentView === 'harness' ? 'on' : ''}">
+                        <crowclaw-harness-view></crowclaw-harness-view>
                       </div>
                       <div class="vw ${this.currentView === 'settings' ? 'on' : ''}">
                         <crowclaw-settings-view></crowclaw-settings-view>
