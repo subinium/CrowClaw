@@ -1235,7 +1235,7 @@ export class AutomateView extends LitElement {
    */
   private _renderLoopDiagram() {
     const counts: Record<LearningStage, number> =
-      this.learningDashboard?.metrics.stageCounts ?? this._fallbackStageCounts();
+      this.learningDashboard?.metrics?.stageCounts ?? this._fallbackStageCounts();
     const total = LEARNING_STAGES.reduce((sum, s) => sum + (counts[s] ?? 0), 0);
 
     // Node positions on a 760x130 canvas. The y-axis splits the main

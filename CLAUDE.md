@@ -48,4 +48,5 @@ npm run preflight    # typecheck + test
 - Tool names: `namespace.action` (e.g., `web.search`)
 - Config presets = MCP+Skill+Tool bundles (NOT personas)
 - No emojis in code, dashboard, or commit messages
-- Dashboard is single HTML template literal in `packages/web/src/index.ts`
+- Dashboard is a Lit SPA in `packages/web/ui`, inlined into `packages/web/src/generated.ts` by `node scripts/build-dashboard.mjs` (rebuild after UI changes; on merge conflicts in `generated.ts`, rebuild instead of resolving)
+- UI follows `docs/design-system.md` (tokens only, shared primitives; live at `#design`)

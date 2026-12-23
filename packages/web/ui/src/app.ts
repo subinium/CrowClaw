@@ -84,6 +84,13 @@ export function fallbackRegisterCommandPalette(_parent: HTMLElement): CommandPal
  * routable but deliberately absent from the sidebar nav. Legacy `#agent`
  * bookmarks redirect to `#settings` (the Agent surface lives there).
  */
+/** Toast-worthy when published within the last 15s (or no timestamp: legacy frames). */
+export function isFreshEvent(ts: string | undefined, now = Date.now()): boolean {
+  if (!ts) return true;
+  const at = Date.parse(ts);
+  return !Number.isFinite(at) || now - at < 15_000;
+}
+
 export const ROUTABLE_VIEWS = ['chat', 'connect', 'automate', 'harness', 'settings', 'design', 'onboarding'] as const;
 export type ViewName = (typeof ROUTABLE_VIEWS)[number];
 
@@ -1238,9 +1245,13 @@ export class CrowClawApp extends LitElement {
           document.dispatchEvent(new CustomEvent('crowclaw:session-event', {
             detail: { type: event.type, data: event.data },
           }));
-          const verb = event.type.split(':')[1];
-          const sid = typeof event.data.sessionId === 'string' ? event.data.sessionId.slice(0, 8) : '';
-          showToast(`Session ${sid ? sid + ' ' : ''}${verb}`, 'info');
+          // Events replayed after a reconnect still update the views, but
+          // only fresh ones toast: a burst of stale notices is noise.
+          if (isFreshEvent(event.ts)) {
+            const verb = event.type.split(':')[1];
+            const sid = typeof event.data.sessionId === 'string' ? event.data.sessionId.slice(0, 8) : '';
+            showToast(`Session ${sid ? sid + ' ' : ''}${verb}`, 'info');
+          }
         }
 
         // #177 (agent A4): bridge any session:*/gateway:*/job:* event into

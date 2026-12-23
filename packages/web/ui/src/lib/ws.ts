@@ -22,6 +22,8 @@ export interface RealtimeEvent {
   /** Bus sequence number; absent for heartbeat and legacy frames. */
   seq?: number;
   sessionId?: string;
+  /** Server publish time (ISO 8601) from the v1 envelope. */
+  ts?: string;
 }
 
 export interface ResyncDetail {
@@ -85,6 +87,7 @@ export interface ParsedFrame {
   seq: number;
   control: boolean;
   sessionId?: string;
+  ts?: string;
 }
 
 /** Parse one server frame. Accepts v1 envelopes and the pre-v1 shapes. */
@@ -96,7 +99,7 @@ export const parseServerFrame = (raw: unknown): ParsedFrame | null => {
     return null;
   }
   if (!parsed || typeof parsed !== 'object') return null;
-  const frame = parsed as { v?: unknown; seq?: unknown; type?: unknown; data?: unknown; sessionId?: unknown };
+  const frame = parsed as { v?: unknown; seq?: unknown; ts?: unknown; type?: unknown; data?: unknown; sessionId?: unknown };
   if (typeof frame.type !== 'string') return null;
   const data = frame.data && typeof frame.data === 'object' ? frame.data as Record<string, unknown> : null;
   if (frame.v === 1 && typeof frame.seq === 'number') {
@@ -106,6 +109,7 @@ export const parseServerFrame = (raw: unknown): ParsedFrame | null => {
       seq: frame.seq,
       control: frame.seq === 0 || CONTROL_TYPES.has(frame.type),
       ...(typeof frame.sessionId === 'string' ? { sessionId: frame.sessionId } : {}),
+      ...(typeof frame.ts === 'string' ? { ts: frame.ts } : {}),
     };
   }
   // Legacy: `{type, data}` broadcasts and flat control frames.
@@ -198,6 +202,7 @@ export const connectWebSocket = (callbacks: WsCallbacks): WsClient => {
         data: frame.data,
         ...(frame.seq > 0 ? { seq: frame.seq } : {}),
         ...(frame.sessionId ? { sessionId: frame.sessionId } : {}),
+        ...(frame.ts ? { ts: frame.ts } : {}),
       });
       return;
     }

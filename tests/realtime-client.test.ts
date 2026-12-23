@@ -30,8 +30,16 @@ describe('ws.ts helpers', () => {
   it('parseServerFrame reads v1 envelopes and marks control frames', async () => {
     const { parseServerFrame } = await import('../packages/web/ui/src/lib/ws.js');
     expect(parseServerFrame(JSON.stringify({ v: 1, seq: 4, ts: 't', type: 'job:start', sessionId: 's', data: { a: 1 } })))
-      .toEqual({ type: 'job:start', data: { a: 1 }, seq: 4, control: false, sessionId: 's' });
+      .toEqual({ type: 'job:start', data: { a: 1 }, seq: 4, control: false, sessionId: 's', ts: 't' });
     expect(parseServerFrame(JSON.stringify({ v: 1, seq: 0, ts: 't', type: 'heartbeat', data: {} }))).toMatchObject({ control: true });
+  });
+
+  it('only fresh session events toast; replayed ones are silent', async () => {
+    const { isFreshEvent } = await import('../packages/web/ui/src/app.js');
+    const now = Date.parse('2026-12-23T12:00:00Z');
+    expect(isFreshEvent(undefined, now)).toBe(true);
+    expect(isFreshEvent('2026-12-23T11:59:55Z', now)).toBe(true);
+    expect(isFreshEvent('2026-12-23T11:58:00Z', now)).toBe(false);
   });
 
   it('parseServerFrame accepts the legacy shapes', async () => {
