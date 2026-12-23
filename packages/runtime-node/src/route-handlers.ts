@@ -94,7 +94,9 @@ import { compareSemverLike } from './gateway-wiring.js';
 import { BUILTIN_MCP_CATALOG, BUILTIN_PLUGIN_CATALOG, buildMcpServerConfigFromCatalog, getMcpCatalogEntry, getPluginCatalogEntry, validateMcpCatalogEnv } from './runtime-catalogs.js';
 import { routePaths } from './route-paths.js';
 import { isPrometheusMetricsEnabled, renderPrometheusMetrics } from './otel.js';
-import { handleWebSocketUpgrade } from './websocket.js';
+import { acceptNodeUpgrade, handleWebSocketUpgrade, isNodeUpgrade } from './websocket.js';
+import { createChatStreamResponse, createEventStreamResponse, ToolFrameCorrelator } from './realtime-sse.js';
+import { normalizeSubscribeFilter, parseSeq } from '@crowclaw/shared/kernel';
 
 const BLOCKED_CONFIG_MUTATIONS = new Set([
   'apiKey',
@@ -2286,77 +2288,26 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
       }
 
       if (request.method === 'GET' && url.pathname === '/api/events') {
-        const encoder = new TextEncoder();
-        let entry: SseSubscriber | null = null;
-        const stream = new ReadableStream<Uint8Array>({
-          start(controller) {
-            const sendFrame = (frame: string): void => {
-              try {
-                controller.enqueue(encoder.encode(frame));
-              } catch { /* stream closed */ }
-            };
-
-            sendFrame(formatSseFrame('status', { type: 'connected', timestamp: new Date().toISOString() }));
-
-            // #49: pre-format the SSE frame once at emit time. Previously each
-            //      subscriber re-stringified the same payload on every event,
-            //      so M events × N subscribers = N×M stringifies. Now the
-            //      EventBus listener formats once and every subscriber's
-            //      controller enqueues the same string.
-            const unsubscribe = eventBus.subscribe((event) => {
-              const frame = formatSseFrame(event.type, { ...event.data, timestamp: event.timestamp });
-              sendFrame(frame);
-            });
-
-            const heartbeat = setInterval(() => {
-              sendFrame(formatSseFrame('heartbeat', {
-                timestamp: new Date().toISOString(),
-                sessions: (store as unknown as { size?: number }).size ?? 0,
-                subscribers: eventBus.subscriberCount,
-              }));
-            }, 15000);
-
-            // #41: register with the runtime-wide subscriber set so
-            //      shutdown() can flush every controller and clear every
-            //      heartbeat in one pass.
-            entry = { controller, heartbeat, unsubscribe };
-            sseSubscribers.add(entry);
-
-            const cleanup = (): void => {
-              if (!entry) return;
-              sseSubscribers.delete(entry);
-              entry.unsubscribe();
-              clearInterval(entry.heartbeat);
-              try { entry.controller.close(); } catch { /* already closed */ }
-              entry = null;
-            };
-
-            // request.signal fires for fetch-style abort; the underlying
-            // Node IncomingMessage 'close' event fires when the TCP socket
-            // disconnects — wire both so we don't leak entries when the
-            // browser tab closes without the abort signal propagating.
-            request.signal?.addEventListener('abort', cleanup);
-            const reqAny = request as unknown as { on?: (ev: string, cb: () => void) => void };
-            if (typeof reqAny.on === 'function') {
-              try { reqAny.on('close', cleanup); } catch { /* not a Node-style emitter */ }
-            }
-          },
-          cancel() {
-            // ReadableStream cancel — fires when the consumer detaches.
-            if (!entry) return;
-            sseSubscribers.delete(entry);
-            entry.unsubscribe();
-            clearInterval(entry.heartbeat);
-            entry = null;
-          }
-        });
-
-        return new Response(stream, {
-          headers: {
-            'content-type': 'text/event-stream',
-            'cache-control': 'no-cache',
-            'connection': 'keep-alive',
-          },
+        // Realtime protocol v1 over SSE (docs/realtime-protocol.md). `?v=1`
+        // switches to unnamed envelope frames so `EventSource.onmessage`
+        // receives every event; the default keeps named `event: <type>`
+        // frames for existing consumers. Both resume from Last-Event-ID
+        // (sent automatically by EventSource on reconnect) or `?since=`.
+        const topicsParam = url.searchParams.get('topics');
+        return createEventStreamResponse({
+          eventBus,
+          request,
+          mode: url.searchParams.get('v') === '1' ? 'envelope' : 'named',
+          since: parseSeq(request.headers.get('last-event-id')) ?? parseSeq(url.searchParams.get('since')),
+          filter: normalizeSubscribeFilter({
+            types: topicsParam ? topicsParam.split(',') : undefined,
+            sessionId: url.searchParams.get('sessionId') ?? undefined,
+          }),
+          registry: sseSubscribers,
+          stats: () => ({
+            sessions: (store as unknown as { size?: number }).size ?? 0,
+            subscribers: wsManager.connectionCount + sseSubscribers.size,
+          }),
         });
       }
 
@@ -4434,8 +4385,11 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           void forkBody.enabledToolsets;
           await store.put(child);
           // Emit a lifecycle event so the dashboard can refresh the session list.
+          // Keyed on the parent so the parent's open timeline gets the marker;
+          // the child id travels as `newSessionId`.
           eventBus.emit('session:forked', {
-            sessionId: child.sessionId,
+            sessionId: session.sessionId,
+            newSessionId: child.sessionId,
             parentSessionId: session.sessionId,
             parentAgentId: session.agentId,
             childAgentId,
@@ -4674,104 +4628,65 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           eventBus.emit('chat:stream', { sessionId, userMessage: body.message });
 
           // For stream actions, release the mutex inside the stream (not the outer finally)
-          // because the ReadableStream body runs asynchronously after Response is returned.
+          // because the stream body runs asynchronously after Response is returned.
           const streamRelease = releaseMutex;
           const streamAbort = sessionController.registerSession(sessionId);
-          const encoder = new TextEncoder();
-          // #242: bridge runtime EventBus tool lifecycle events into the SSE
-          // stream. The ToolRegistry wrapper at line ~1820 emits tool:start /
-          // tool:complete for every agent-loop tool call, but those signals
-          // never reached SSE subscribers — clients had to listen on the WS
-          // bus separately. We subscribe here and forward only events whose
-          // `sessionId` matches the active session so cross-session noise
-          // doesn't leak into one client's stream. The subscription is torn
-          // down in `finally` below alongside the session-controller cleanup.
-          let unsubscribeToolEvents: (() => void) | undefined;
-          const stream = new ReadableStream({
-            async start(controller) {
-              unsubscribeToolEvents = eventBus.subscribe((event) => {
-                // #181 (v0.8.4): forward `skill:matched` so the chat-view chip
-                // row can render the matching skills above the next assistant
-                // message. Same per-session filter as tool:* events.
-                if (event.type === 'skill:matched') {
-                  if ((event.data as { sessionId?: string }).sessionId !== sessionId) return;
-                  try {
-                    const d = event.data as { matches?: unknown; query?: string };
-                    controller.enqueue(encoder.encode(`data: ${JSON.stringify({
-                      type: 'skill-matched',
-                      matches: d.matches,
-                      query: d.query,
-                    })}\n\n`));
-                  } catch {
-                    // Controller closed mid-turn — swallow.
+          const toolFrames = new ToolFrameCorrelator();
+          releaseHandledByStream = true;
+          return createChatStreamResponse(async (sink) => {
+            // Bridge this session's bus tool lifecycle and skill matches into
+            // the stream. The correlator drops bus copies of
+            // calls the agent loop already announced so each call renders as
+            // exactly one card.
+            const unsubscribeBus = eventBus.subscribeEnvelopes((event) => {
+              if (event.type === 'skill:matched') {
+                const d = event.data as { matches?: unknown; query?: string };
+                sink.send({ type: 'skill-matched', matches: Array.isArray(d.matches) ? d.matches : [], query: d.query });
+                return;
+              }
+              const frame = event.type === 'tool:start'
+                ? toolFrames.fromBusStart(event.data)
+                : toolFrames.fromBusComplete(event.data);
+              if (frame) sink.send(frame);
+            }, { types: ['tool:start', 'tool:complete', 'skill:matched'], sessionId });
+            try {
+              const loop = createConfiguredAgent(undefined, locale);
+              const existingSession = await store.get(sessionId);
+              const sessionState: SessionState = existingSession ?? {
+                agentId: options.agentId ?? 'crowclaw',
+                sessionId,
+                messages: [],
+                updatedAt: new Date().toISOString(),
+                userId: body.userId,
+                workspaceId: body.workspaceId,
+              };
+
+              if (typeof loop.runStreaming === 'function') {
+                for await (const event of loop.runStreaming({
+                  userMessage: body.message,
+                  sessionState,
+                  locale,
+                  signal: streamAbort.signal,
+                })) {
+                  if (streamAbort.signal.aborted) {
+                    sink.send({ type: 'error', error: 'Session aborted' });
+                    sink.send({ type: 'done', response: '', terminationReason: 'aborted' });
+                    break;
                   }
-                  return;
+                  toolFrames.noteLoopFrame(event);
+                  sink.send(event);
                 }
-                if (event.type !== 'tool:start' && event.type !== 'tool:complete') return;
-                if ((event.data as { sessionId?: string }).sessionId !== sessionId) return;
-                try {
-                  if (event.type === 'tool:start') {
-                    const d = event.data as { callId?: string; toolName?: string; args?: unknown; startedAt?: string };
-                    controller.enqueue(encoder.encode(`data: ${JSON.stringify({
-                      type: 'tool-start',
-                      toolName: d.toolName,
-                      toolCallId: d.callId,
-                      args: d.args,
-                      startedAt: d.startedAt,
-                    })}\n\n`));
-                  } else {
-                    const d = event.data as { callId?: string; ok?: boolean; output?: string; durationMs?: number; auditId?: string; error?: boolean };
-                    controller.enqueue(encoder.encode(`data: ${JSON.stringify({
-                      type: 'tool-complete',
-                      toolCallId: d.callId,
-                      ok: d.ok,
-                      output: d.output,
-                      durationMs: d.durationMs,
-                      auditId: d.auditId,
-                      ...(d.error ? { error: d.output } : {}),
-                    })}\n\n`));
-                  }
-                } catch {
-                  // Controller may be closed if the client disconnected mid-turn;
-                  // swallow the enqueue error so a broken pipe doesn't crash the
-                  // listener for other (still-live) subscribers.
-                }
-              });
-              try {
-                const loop = createConfiguredAgent(undefined, locale);
-                const existingSession = await store.get(sessionId);
-                const sessionState: SessionState = existingSession ?? {
-                  agentId: options.agentId ?? 'crowclaw',
+              } else {
+                const result = await runConfiguredAgent({
                   sessionId,
-                  messages: [],
-                  updatedAt: new Date().toISOString(),
+                  userMessage: body.message,
                   userId: body.userId,
                   workspaceId: body.workspaceId,
-                };
-
-                if (typeof loop.runStreaming === 'function') {
-                  for await (const event of loop.runStreaming({
-                    userMessage: body.message,
-                    sessionState,
-                    locale,
-                  })) {
-                    if (streamAbort.signal.aborted) {
-                      controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'error', error: 'Session aborted' })}\n\n`));
-                      break;
-                    }
-                    controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
-                  }
-                } else {
-                  const result = await runConfiguredAgent({
-                    sessionId,
-                    userMessage: body.message,
-                    userId: body.userId,
-                    workspaceId: body.workspaceId,
-                    locale,
-                    systemPrompt: 'You are CrowClaw, an AI assistant with tool-use capabilities. You can search the web, read/write files, manage scheduled tasks and reminders, and more. Use your available tools proactively to fulfill user requests.'
-                  });
-                  controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'done', response: result.finalResponse })}\n\n`));
-                }
+                  locale,
+                  systemPrompt: 'You are CrowClaw, an AI assistant with tool-use capabilities. You can search the web, read/write files, manage scheduled tasks and reminders, and more. Use your available tools proactively to fulfill user requests.'
+                });
+                sink.send({ type: 'done', response: result.finalResponse, terminationReason: result.terminationReason });
+              }
               // Post-stream: capture memory and skills (same as sync path)
               try {
                 const updatedSession = await store.get(sessionId);
@@ -4799,30 +4714,30 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
                   eventBus.emit('session:updated', { sessionId, messageCount: updatedSession.messages.length });
                 }
               } catch { /* best-effort post-stream capture */ }
-              } catch (err: unknown) { // eslint-disable-line -- outer try-catch for stream errors
-                const msg = err instanceof Error ? err.message : String(err);
+            } catch (err: unknown) {
+              const msg = err instanceof Error ? err.message : String(err);
+              // A client hang-up or an operator abort ends the run on purpose;
+              // reporting it as chat:error would be a false failure.
+              if (!sink.disconnected && !streamAbort.signal.aborted) {
                 eventBus.emit('chat:error', { sessionId, error: msg });
-                controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'error', error: msg })}\n\n`));
-              } finally {
-                sessionController.unregisterSession(sessionId);
-                // #242: detach the tool-event forwarder before releasing the
-                // mutex so a late tool:complete (e.g. from a still-draining
-                // worker) doesn't try to enqueue into a closed controller.
-                unsubscribeToolEvents?.();
-                streamRelease?.();
               }
-              controller.enqueue(encoder.encode('data: [DONE]\n\n'));
-              controller.close();
-            },
-          });
-
-          // Mark that the stream handler owns the release — outer finally should skip
-          releaseHandledByStream = true;
-          return new Response(stream, {
-            headers: {
-              'content-type': 'text/event-stream',
-              'cache-control': 'no-cache',
-              'connection': 'keep-alive',
+              sink.send({ type: 'error', error: msg });
+              sink.send({ type: 'done', response: '', terminationReason: streamAbort.signal.aborted ? 'aborted' : 'error' });
+            } finally {
+              sessionController.unregisterSession(sessionId);
+              // Detach the bus bridge before releasing the mutex so a late
+              // tool:complete cannot reach a finished stream.
+              unsubscribeBus();
+              streamRelease?.();
+            }
+          }, {
+            request,
+            onDisconnect: () => {
+              // Only abort the run this stream started; the session id may
+              // already belong to a newer run.
+              const active = sessionController.getActiveSessions().find((s) => s.sessionId === sessionId);
+              if (active?.abortController === streamAbort) sessionController.abort(sessionId, 'client_disconnected');
+              else streamAbort.abort();
             },
           });
         }
@@ -5887,6 +5802,9 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
         // tightening, any local process or malicious page could abort sessions
         // by ID via cross-site WebSocket on localhost dev deployments.
         const privileged = wsAuthenticated || (!dashToken && isLocalhost);
+        // Node hosts complete the handshake themselves with the `ws` library
+        // after reading this decision; Workers/Bun upgrade via WebSocketPair.
+        if (isNodeUpgrade(request)) return acceptNodeUpgrade(request, privileged, wsManager);
         return handleWebSocketUpgrade(request, eventBus, wsManager, privileged);
       }
 
