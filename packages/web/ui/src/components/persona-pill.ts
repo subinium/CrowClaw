@@ -3,6 +3,8 @@ import { customElement, property, state } from 'lit/decorators.js';
 import { baseStyles } from '../lib/shared-styles.js';
 import { api, ApiError } from '../lib/api.js';
 import { showToast } from './toast.js';
+import './modal.js';
+import './button.js';
 
 /**
  * Issue #197 — Header persona switcher.
@@ -236,66 +238,8 @@ export class CrowClawPersonaPill extends LitElement {
       color: var(--text);
     }
 
-    /* Modal — v0.8.4 #245: dropped the legacy glass blur per the
-       visual-reset (no glass surfaces). */
-    .overlay {
-      position: fixed;
-      inset: 0;
-      background: var(--backdrop);
-      z-index: var(--z-modal);
-      display: none;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .overlay.open {
-      display: flex;
-    }
-
-    .modal {
-      width: 90%;
-      max-width: 560px;
-      max-height: 80vh;
-      background: var(--surface-1);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      box-shadow: var(--shadow-lg);
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-    }
-
-    .modal-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: var(--sp-4) var(--sp-5);
-      border-bottom: 1px solid var(--border);
-    }
-
-    .modal-title {
-      font-size: var(--text-lg);
-      font-weight: var(--weight-semibold);
-      color: var(--text);
-    }
-
-    .modal-close {
-      background: transparent;
-      border: none;
-      color: var(--text-muted);
-      font-size: var(--text-lg);
-      cursor: pointer;
-      padding: var(--sp-1) var(--sp-2);
-    }
-
-    .modal-close:hover {
-      color: var(--text);
-    }
-
-    .modal-body {
-      flex: 1;
-      overflow-y: auto;
-      padding: var(--sp-5);
+    /* Preview body, slotted into <crowclaw-modal>. */
+    .preview-body {
       display: flex;
       flex-direction: column;
       gap: var(--sp-4);
@@ -304,7 +248,7 @@ export class CrowClawPersonaPill extends LitElement {
     .section-label {
       font-size: var(--text-2xs);
       font-weight: var(--weight-semibold);
-      letter-spacing: 0.06em;
+      letter-spacing: var(--tracking-caps);
       text-transform: uppercase;
       color: var(--text-muted);
       margin-bottom: var(--sp-2);
@@ -332,7 +276,7 @@ export class CrowClawPersonaPill extends LitElement {
       font-family: var(--font-mono);
       font-size: var(--text-xs);
       color: var(--text-muted);
-      background: var(--surface-1);
+      background: var(--surface-inset);
       border: 1px solid var(--border);
       border-radius: var(--radius-sm);
       padding: var(--sp-3);
@@ -349,47 +293,6 @@ export class CrowClawPersonaPill extends LitElement {
       border-left: 2px solid var(--accent);
       background: var(--accent-soft);
       border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-    }
-
-    .modal-actions {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: var(--sp-2);
-      padding: var(--sp-4) var(--sp-5);
-      border-top: 1px solid var(--border);
-    }
-
-    .btn {
-      height: 32px;
-      padding: 0 var(--sp-3);
-      border-radius: var(--radius-sm);
-      font-size: var(--text-xs);
-      font-weight: var(--weight-medium);
-      cursor: pointer;
-      border: 1px solid var(--border);
-      background: transparent;
-      color: var(--text);
-    }
-
-    .btn:hover {
-      border-color: var(--accent);
-    }
-
-    .btn[disabled] {
-      cursor: not-allowed;
-      opacity: 0.5;
-    }
-
-    .btn-p {
-      background: var(--accent-strong);
-      border-color: var(--accent-strong);
-      color: var(--on-accent);
-    }
-
-    .btn-p:hover {
-      background: var(--accent-strong-hover);
-      border-color: var(--accent-strong-hover);
     }
 
     .err {
@@ -649,20 +552,12 @@ export class CrowClawPersonaPill extends LitElement {
     const isActive = this._modalPersonaName === this._activeName;
     const greeting = sampleGreetingFor(this._modalIdentity ?? undefined, this._modalPersonaName);
     return html`
-      <div class="overlay open"
-           role="dialog"
-           aria-modal="true"
-           aria-label="Preview persona ${this._modalPersonaName}"
-           @click=${(e: Event) => {
-             if ((e.target as HTMLElement).classList.contains('overlay')) this._closeModal();
-           }}>
-        <div class="modal">
-          <div class="modal-header">
-            <span class="modal-title">${this._modalPersonaName}</span>
-            <button class="modal-close" aria-label="Close preview"
-                    @click=${this._closeModal}>&#10005;</button>
-          </div>
-          <div class="modal-body">
+      <crowclaw-modal
+        open
+        title=${this._modalPersonaName}
+        @close=${this._closeModal}
+      >
+          <div class="preview-body">
             <div>
               <div class="section-label">Identity</div>
               ${this._renderIdentity()}
@@ -682,11 +577,10 @@ export class CrowClawPersonaPill extends LitElement {
                   </div>`}
             </div>
           </div>
-          <div class="modal-actions">
-            <button class="btn"
+          <crowclaw-button slot="footer" variant="secondary"
                     @click=${this._closeModal}
-                    ?disabled=${this._switching}>Cancel</button>
-            <button class="btn btn-p"
+                    ?disabled=${this._switching}>Cancel</crowclaw-button>
+          <crowclaw-button slot="footer" variant="primary"
                     @click=${this._confirmSwitch}
                     ?disabled=${this._switching}>
               ${this._switching
@@ -694,10 +588,8 @@ export class CrowClawPersonaPill extends LitElement {
                 : isActive
                   ? 'Already active'
                   : 'Switch to this persona'}
-            </button>
-          </div>
-        </div>
-      </div>
+          </crowclaw-button>
+      </crowclaw-modal>
     `;
   }
 

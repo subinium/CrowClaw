@@ -21,6 +21,7 @@ import { api } from '../lib/api.js';
 import { showToast } from '../components/toast.js';
 import '../components/toggle-switch.js';
 import '../components/button.js';
+import '../components/skeleton.js';
 
 /* ------------------------------------------------------------------ */
 /*  Interfaces                                                        */
@@ -680,7 +681,7 @@ export class SettingsView extends LitElement {
         position: absolute;
         inset: 0;
         background: var(--border);
-        border-radius: 10px;
+        border-radius: var(--radius-pill);
         transition: background var(--duration-fast);
       }
 
@@ -2340,7 +2341,7 @@ export class SettingsView extends LitElement {
 
   private _renderAgent() {
     const cfg = this.agentConfig;
-    if (!cfg) return html`<div class="status-msg">Loading...</div>`;
+    if (!cfg) return html`<crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>`;
 
     const primary = this.providersConfig?.primary;
     const activeModelLine = primary?.model
@@ -2630,7 +2631,7 @@ export class SettingsView extends LitElement {
 
   private _renderIdentityTabContent() {
     if (this._identityLoading) {
-      return html`<div class="status-msg">Loading ${this.identityTab}…</div>`;
+      return html`<crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>`;
     }
     if (this.identityTab === 'personas') {
       return this._renderPersonasPanel();
@@ -2693,7 +2694,7 @@ export class SettingsView extends LitElement {
     return html`
       <div class="sec-h mt-5">Individual tool overrides</div>
       ${this.toolsLoading
-        ? html`<div class="status-msg">Loading tools…</div>`
+        ? html`<crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>`
         : this.tools.length === 0
           ? html`<crowclaw-empty
               icon="skills"
@@ -2804,7 +2805,7 @@ export class SettingsView extends LitElement {
         ${this.showSkillForm ? this._renderSkillForm() : nothing}
 
         ${this.skillsLoading
-          ? html`<div class="status-msg">Loading skills…</div>`
+          ? html`<crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>`
           : this._filteredSkills.length === 0
             ? this.skills.length === 0
               ? html`<crowclaw-empty
@@ -2854,7 +2855,7 @@ export class SettingsView extends LitElement {
 
   private _renderSkillPreview() {
     if (this.skillPreviewLoading) {
-      return html`<div class="preview-box status-msg">Loading safe preview...</div>`;
+      return html`<div class="preview-box"><crowclaw-skeleton-list rows="4"></crowclaw-skeleton-list></div>`;
     }
     const preview = this.skillPreview;
     if (!preview) return nothing;
@@ -2970,7 +2971,7 @@ export class SettingsView extends LitElement {
         <div class="section-header">Config Presets</div>
         <p class="hint">Bundled configurations that combine MCP servers, skills, and tools into a single activatable preset.</p>
         ${this.configPresetsLoading
-          ? html`<div class="status-msg">Loading config presets…</div>`
+          ? html`<crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>`
           : this.configPresets.length === 0
             ? html`<crowclaw-empty
                 icon="skills"
@@ -3064,7 +3065,7 @@ export class SettingsView extends LitElement {
                 })}
               </div>
             `
-          : html`<div class="status-msg">Loading security status...</div>`}
+          : html`<crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>`}
 
         <!-- Event log -->
         <div class="actions-row">
@@ -3269,7 +3270,7 @@ export class SettingsView extends LitElement {
                     @cc-empty-go-chat=${this._navigateToChat}
                   ></crowclaw-empty>`}
             `
-          : html`<div class="status-msg">Loading usage data...</div>`}
+          : html`<crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>`}
       </div>
     `;
   }
@@ -3382,7 +3383,7 @@ export class SettingsView extends LitElement {
                     description="Draft skill suggestions appear here after repeated useful patterns are captured."
                   ></crowclaw-empty>`}
             `
-          : html`<div class="status-msg">Loading learning metrics...</div>`}
+          : html`<crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>`}
       </div>
     `;
   }
@@ -3567,9 +3568,7 @@ export class SettingsView extends LitElement {
                 </div>
               </div>
             `
-          : html`<div class="status-msg text-muted">
-              Loading diagnostics...
-            </div>`}
+          : html`<crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>`}
       </div>
     `;
   }
@@ -4025,7 +4024,7 @@ export class SettingsView extends LitElement {
                     No per-tool data yet.
                   </div>`}
             `
-          : html`<div class="status-msg">Loading feedback data...</div>`}
+          : html`<crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>`}
 
         <!-- Recent entries -->
         <div class="sec-h">Recent Entries</div>

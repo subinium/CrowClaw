@@ -133,7 +133,7 @@ export class CrowClawForkModal extends LitElement {
       color: var(--text-muted);
       font-size: var(--text-xs);
       cursor: pointer;
-      border-radius: 12px;
+      border-radius: var(--radius-lg);
       transition: all var(--duration-fast) var(--ease-spring);
       user-select: none;
     }

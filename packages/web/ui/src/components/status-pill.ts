@@ -229,7 +229,7 @@ export class CrowClawStatusPill extends LitElement {
       align-items: center;
       gap: var(--sp-1-5);
       padding: var(--sp-1) var(--sp-3);
-      border-radius: 999px;
+      border-radius: var(--radius-pill);
       background: var(--surface-1);
       border: 1px solid var(--border);
       cursor: pointer;

@@ -1,5 +1,5 @@
 /**
- * First-run setup wizard (#174 + #217).
+ * First-run setup wizard.
  *
  * Renders a 3-step horizontal stepper that walks a brand-new user through
  *
@@ -28,6 +28,8 @@ import {
 } from '../lib/shared-styles.js';
 import { api, ApiError } from '../lib/api.js';
 import { showToast } from '../components/toast.js';
+import '../components/button.js';
+import '../components/skeleton.js';
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -836,20 +838,18 @@ export class CrowClawOnboarding extends LitElement {
         <div class="actions">
           <button class="skip" @click=${this._skip}>I know what I'm doing — skip</button>
           <div class="actions-right">
-            <button
-              class="btn"
+            <crowclaw-button variant="secondary"
               ?disabled=${this.testingKey || this.step1Saving}
               @click=${this._testKey}
             >
               ${this.testingKey ? 'Testing…' : this.keyValidated ? 'Verified' : 'Test key'}
-            </button>
-            <button
-              class="btn btn-p"
+            </crowclaw-button>
+            <crowclaw-button variant="primary"
               ?disabled=${this.step1Saving}
               @click=${this._saveProvider}
             >
               ${this.step1Saving ? 'Saving…' : 'Continue'}
-            </button>
+            </crowclaw-button>
           </div>
         </div>
       </div>
@@ -864,11 +864,11 @@ export class CrowClawOnboarding extends LitElement {
     if (this.personasLoading && !this.personasFetched) {
       return html`
         <div class="panel">
-          <div class="preset-desc">Loading personas…</div>
+          <crowclaw-skeleton-list rows="3"></crowclaw-skeleton-list>
           <div class="actions">
             <button class="skip" @click=${this._skip}>Skip</button>
             <div class="actions-right">
-              <button class="btn" @click=${() => (this.currentStep = 1)}>Back</button>
+              <crowclaw-button variant="secondary" @click=${() => (this.currentStep = 1)}>Back</crowclaw-button>
             </div>
           </div>
         </div>
@@ -892,7 +892,7 @@ export class CrowClawOnboarding extends LitElement {
           <div class="actions">
             <button class="skip" @click=${this._skip}>Skip onboarding</button>
             <div class="actions-right">
-              <button class="btn" @click=${() => (this.currentStep = 1)}>Back</button>
+              <crowclaw-button variant="secondary" @click=${() => (this.currentStep = 1)}>Back</crowclaw-button>
             </div>
           </div>
         </div>
@@ -933,20 +933,18 @@ export class CrowClawOnboarding extends LitElement {
         <div class="actions">
           <button class="skip" @click=${this._skip}>Skip</button>
           <div class="actions-right">
-            <button
-              class="btn"
+            <crowclaw-button variant="secondary"
               ?disabled=${this.step2Saving}
               @click=${() => (this.currentStep = 1)}
             >
               Back
-            </button>
-            <button
-              class="btn btn-p"
+            </crowclaw-button>
+            <crowclaw-button variant="primary"
               ?disabled=${this.step2Saving || !this.selectedPersona}
               @click=${this._savePersona}
             >
               ${this.step2Saving ? 'Saving…' : 'Continue'}
-            </button>
+            </crowclaw-button>
           </div>
         </div>
       </div>
@@ -970,25 +968,23 @@ export class CrowClawOnboarding extends LitElement {
         <div class="actions">
           <button class="skip" @click=${this._skip}>Skip</button>
           <div class="actions-right">
-            <button
-              class="btn"
+            <crowclaw-button variant="secondary"
               ?disabled=${this.chatRunning}
               @click=${() => (this.currentStep = 2)}
             >
               Back
-            </button>
+            </crowclaw-button>
             ${this.chatComplete
               ? html`
-                  <button class="btn btn-p" @click=${this._skip}>Open dashboard</button>
+                  <crowclaw-button variant="primary" @click=${this._skip}>Open dashboard</crowclaw-button>
                 `
               : html`
-                  <button
-                    class="btn btn-p"
+                  <crowclaw-button variant="primary"
                     ?disabled=${this.chatRunning}
                     @click=${this._runFirstChat}
                   >
                     ${this.chatRunning ? 'Sending…' : 'Send'}
-                  </button>
+                  </crowclaw-button>
                 `}
           </div>
         </div>

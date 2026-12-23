@@ -20,7 +20,7 @@ export class CrowClawToggle extends LitElement {
       position: relative;
       width: 36px;
       height: 20px;
-      border-radius: 10px;
+      border-radius: var(--radius-pill);
       background: var(--text-muted);
       cursor: pointer;
       transition: background var(--duration-normal) var(--ease-spring);

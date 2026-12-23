@@ -228,7 +228,7 @@ export class CrowClawCheckpointPanel extends LitElement {
       color: var(--text-muted);
       background: var(--surface-1);
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: var(--radius-md);
       text-transform: uppercase;
       letter-spacing: 0.4px;
       margin-left: var(--sp-1);

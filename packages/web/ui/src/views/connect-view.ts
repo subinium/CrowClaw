@@ -8,6 +8,7 @@ import {
   sectionStyles,
   gridStyles,
   kvStyles,
+  utilityStyles,
 } from '../lib/shared-styles.js';
 import { api } from '../lib/api.js';
 import { showToast } from '../components/toast.js';
@@ -249,10 +250,28 @@ export class ConnectView extends LitElement {
     sectionStyles,
     gridStyles,
     kvStyles,
+    utilityStyles,
     css`
       :host {
         display: block;
         width: 100%;
+      }
+
+      .check-label {
+        display: flex;
+        gap: var(--sp-2);
+        align-items: center;
+        cursor: pointer;
+      }
+      .platform-actions.center {
+        justify-content: center;
+        margin-top: var(--sp-3);
+      }
+      .wizard-steps {
+        margin: 0 0 0 var(--sp-4);
+        color: var(--text-muted);
+        font-size: var(--text-xs);
+        line-height: var(--leading-relaxed);
       }
 
       /* Status overview rows */
@@ -2521,7 +2540,7 @@ export class ConnectView extends LitElement {
           ${entry.permissions.map((permission) => html`<span class="tag">${permission}</span>`)}
         </div>
         ${envEntries.length > 0 ? html`
-          <div class="env-rows" style="margin-top:var(--sp-3)">
+          <div class="env-rows mt-3">
             ${envEntries.map(([key, schema]) => html`
               <div class="form-group">
                 <label class="form-label" for=${`mcp-env-${key}`}>${key}${schema.required ? ' *' : ''}</label>
@@ -2563,9 +2582,9 @@ export class ConnectView extends LitElement {
       <div class="section-block">
         <div class="section-header">Plugins</div>
         <div class="sub-card">
-          <div class="sec-h" style="margin-top:0">Installed</div>
+          <div class="sec-h mt-0">Installed</div>
           ${this.installedPlugins.length === 0
-            ? html`<div class="status-msg" style="color:var(--text-muted)">No plugins installed.</div>`
+            ? html`<div class="status-msg text-muted">No plugins installed.</div>`
             : html`
                 <div class="mcp-list">
                   ${this.installedPlugins.map((plugin) => this._renderInstalledPluginItem(plugin))}
@@ -2573,7 +2592,7 @@ export class ConnectView extends LitElement {
               `}
         </div>
         <div class="sub-card">
-          <div class="sec-h" style="margin-top:0">Browse Catalog</div>
+          <div class="sec-h mt-0">Browse Catalog</div>
           <div class="form-group">
             <label class="form-label" for="plugin-catalog-search">Search</label>
             <input
@@ -2585,7 +2604,7 @@ export class ConnectView extends LitElement {
             />
           </div>
           ${catalog.length === 0
-            ? html`<div class="status-msg" style="color:var(--text-muted)">${this.pluginCatalog.length === 0 ? 'No catalog entries available.' : 'No matches.'}</div>`
+            ? html`<div class="status-msg text-muted">${this.pluginCatalog.length === 0 ? 'No catalog entries available.' : 'No matches.'}</div>`
             : html`
                 <div class="mcp-list">
                   ${catalog.map((entry) => this._renderCatalogPluginItem(entry, installedNames))}
@@ -2612,9 +2631,9 @@ export class ConnectView extends LitElement {
           <div class="mcp-name">
             ${plugin.manifest.name}
             ${plugin.manifest.version
-              ? html`<span class="tag" style="margin-left:var(--sp-2)">v${plugin.manifest.version}</span>`
+              ? html`<span class="tag ml-2">v${plugin.manifest.version}</span>`
               : nothing}
-            <span class="tag ${status === 'active' ? 'ok' : 'wn'}" style="margin-left:var(--sp-2)">${status}</span>
+            <span class="tag ml-2 ${status === 'active' ? 'ok' : 'wn'}">${status}</span>
           </div>
           <div class="mcp-desc">${plugin.manifest.description ?? 'Runtime plugin'}</div>
           <div class="tag-row">
@@ -2652,9 +2671,9 @@ export class ConnectView extends LitElement {
           <div class="mcp-name">
             ${entry.manifest.name}
             ${entry.manifest.version
-              ? html`<span class="tag" style="margin-left:var(--sp-2)">v${entry.manifest.version}</span>`
+              ? html`<span class="tag ml-2">v${entry.manifest.version}</span>`
               : nothing}
-            <span class="tag ${entry.source === 'community' ? 'ac' : ''}" style="margin-left:var(--sp-2)">${entry.source}</span>
+            <span class="tag ml-2 ${entry.source === 'community' ? 'ac' : ''}">${entry.source}</span>
           </div>
           <div class="mcp-desc">${entry.manifest.description ?? ''}</div>
           <div class="tag-row">
@@ -2691,20 +2710,20 @@ export class ConnectView extends LitElement {
         @close=${this._closeInstallPluginModal}
       >
         <div>
-          <div class="mcp-desc" style="margin-bottom:var(--sp-3)">
+          <div class="mcp-desc mb-3">
             ${entry.manifest.description ?? 'Runtime plugin'}
           </div>
           ${entry.manifest.author
-            ? html`<div class="form-hint" style="margin-bottom:var(--sp-2)">Author: ${entry.manifest.author}</div>`
+            ? html`<div class="form-hint mb-2">Author: ${entry.manifest.author}</div>`
             : nothing}
           ${entry.manifest.version
-            ? html`<div class="form-hint" style="margin-bottom:var(--sp-2)">Version: v${entry.manifest.version}</div>`
+            ? html`<div class="form-hint mb-2">Version: v${entry.manifest.version}</div>`
             : nothing}
           ${entry.manifest.repo
-            ? html`<div class="form-hint" style="margin-bottom:var(--sp-3)">Repo: <a href=${entry.manifest.repo} target="_blank" rel="noopener">${entry.manifest.repo}</a></div>`
+            ? html`<div class="form-hint mb-3">Repo: <a href=${entry.manifest.repo} target="_blank" rel="noopener">${entry.manifest.repo}</a></div>`
             : nothing}
           <div class="sec-h">Requested permissions</div>
-          <div class="tag-row" style="margin-bottom:var(--sp-3)">
+          <div class="tag-row mb-3">
             ${(entry.manifest.hooks ?? []).map((hook) => html`<span class="tag">hook:${hook}</span>`)}
             ${(entry.manifest.permissions?.tools ?? []).map((tool) => html`<span class="tag">tool:${tool}</span>`)}
             ${entry.manifest.permissions?.memory
@@ -2722,7 +2741,7 @@ export class ConnectView extends LitElement {
             Installing this plugin grants the runtime the listed capabilities for every session.
           </div>
         </div>
-        <div slot="footer" style="display:flex;gap:var(--sp-2);justify-content:flex-end">
+        <div slot="footer" class="row end">
           <crowclaw-button
             variant="secondary"
             size="sm"
@@ -2761,7 +2780,7 @@ export class ConnectView extends LitElement {
       >
         <div>
           ${plugin.manifest.description
-            ? html`<div class="mcp-desc" style="margin-bottom:var(--sp-3)">${plugin.manifest.description}</div>`
+            ? html`<div class="mcp-desc mb-3">${plugin.manifest.description}</div>`
             : nothing}
           ${useForm && schema
             ? this._renderPluginConfigForm(schema)
@@ -2780,10 +2799,10 @@ export class ConnectView extends LitElement {
                 </div>
               `}
           ${this.pluginConfigError
-            ? html`<div class="err-msg" role="alert" aria-live="polite" style="color:var(--error)">${this.pluginConfigError}</div>`
+            ? html`<div class="err-msg text-error" role="alert" aria-live="polite">${this.pluginConfigError}</div>`
             : nothing}
         </div>
-        <div slot="footer" style="display:flex;gap:var(--sp-2);justify-content:flex-end">
+        <div slot="footer" class="row end">
           <crowclaw-button
             variant="secondary"
             size="sm"
@@ -2816,7 +2835,7 @@ export class ConnectView extends LitElement {
           return html`
             <div class="form-group">
               <label class="form-label" for=${inputId}>${key}${isRequired ? ' *' : ''}</label>
-              <label style="display:flex;gap:var(--sp-2);align-items:center;cursor:pointer">
+              <label class="check-label">
                 <input
                   id=${inputId}
                   type="checkbox"
@@ -2897,17 +2916,17 @@ export class ConnectView extends LitElement {
         @close=${this._closeUninstallPluginModal}
       >
         <div>
-          <p style="margin:0 0 var(--sp-3) 0">
+          <p class="mt-0 mb-3">
             Remove <strong>${plugin.manifest.name}</strong>${plugin.manifest.version ? html` (v${plugin.manifest.version})` : nothing} from the runtime?
           </p>
           ${plugin.manifest.description
             ? html`<div class="mcp-desc">${plugin.manifest.description}</div>`
             : nothing}
-          <div class="form-hint" style="margin-top:var(--sp-3)">
+          <div class="form-hint mt-3">
             Hooks the plugin registered will no longer fire after uninstall. The plugin can be reinstalled from the catalog at any time.
           </div>
         </div>
-        <div slot="footer" style="display:flex;gap:var(--sp-2);justify-content:flex-end">
+        <div slot="footer" class="row end">
           <crowclaw-button
             variant="secondary"
             size="sm"
@@ -2946,7 +2965,7 @@ export class ConnectView extends LitElement {
                 title="No paired platforms"
                 description="Pair Telegram, Slack, or Discord to chat with your agent from anywhere. The setup wizard walks you through bot creation, token validation, and webhook configuration in 4 steps."
               ></crowclaw-empty>
-              <div class="platform-actions" style="justify-content:center;margin-top:var(--sp-3)">
+              <div class="platform-actions center">
                 <crowclaw-button
                   variant="primary"
                   size="sm"
@@ -3185,9 +3204,9 @@ export class ConnectView extends LitElement {
       <div class="section-block">
         <div class="section-header">Gateway Activity</div>
         ${this.gatewayActivity.length === 0
-          ? html`<div class="status-msg" style="color:var(--text-muted)">No gateway activity recorded yet.</div>`
+          ? html`<div class="status-msg text-muted">No gateway activity recorded yet.</div>`
           : html`
-              <div class="sub-card" style="overflow-x:auto">
+              <div class="sub-card scroll-x">
                 <table class="data-table">
                   <thead>
                     <tr><th>Time</th><th>Type</th><th>Platform</th><th>Subject</th><th>Status</th></tr>
@@ -3217,9 +3236,9 @@ export class ConnectView extends LitElement {
     const groupPolicyId = `platform-${platform.name}-group-policy`;
     return html`
       <div class="platform-expand-panel">
-        <div class="sub-card" style="margin-bottom:var(--sp-3)">
-          <div class="sec-h" style="margin-top:0">Setup Wizard</div>
-          <ol style="margin-left:var(--sp-4);color:var(--text-muted);font-size:var(--text-xs);line-height:1.7">
+        <div class="sub-card mb-3">
+          <div class="sec-h mt-0">Setup Wizard</div>
+          <ol class="wizard-steps">
             <li>Open the ${platform.name} developer portal and create a bot/app.</li>
             <li>Paste the bot token or webhook URL below, then save.</li>
             <li>Use Probe to validate the credentials server-side.</li>

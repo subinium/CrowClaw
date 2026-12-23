@@ -234,8 +234,11 @@ export class CrowClawPlatformWizard extends LitElement {
     .step-help {
       font-size: var(--text-xs);
       color: var(--text-muted);
-      line-height: 1.6;
+      line-height: var(--leading-relaxed);
       margin-bottom: var(--sp-3);
+    }
+    .step-help.spaced {
+      margin-top: var(--sp-3);
     }
 
     .form-group {
@@ -634,7 +637,7 @@ export class CrowClawPlatformWizard extends LitElement {
         aria-label="${cfg.portalLabel}"
         @click=${() => window.open(cfg.portalUrl, '_blank', 'noopener,noreferrer')}
       >${cfg.portalLabel}</crowclaw-button>
-      <p class="step-help" style="margin-top:var(--sp-3)">
+      <p class="step-help spaced">
         Already have a token? Click Next to paste it.
       </p>
     `;

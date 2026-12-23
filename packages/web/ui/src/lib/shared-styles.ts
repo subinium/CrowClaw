@@ -422,11 +422,14 @@ export const utilityStyles = css`
   .row.between { justify-content: space-between; }
   .stack { display: flex; flex-direction: column; gap: var(--sp-2); }
   .grow { flex: 1; min-width: 0; }
+  .mt-0 { margin-top: 0; }
   .mt-2 { margin-top: var(--sp-2); }
   .mt-3 { margin-top: var(--sp-3); }
   .mt-5 { margin-top: var(--sp-5); }
   .mb-0 { margin-bottom: 0; }
+  .mb-2 { margin-bottom: var(--sp-2); }
   .mb-3 { margin-bottom: var(--sp-3); }
+  .ml-2 { margin-left: var(--sp-2); }
   .mb-5 { margin-bottom: var(--sp-5); }
   .visually-hidden {
     position: absolute;

@@ -1,6 +1,7 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state, query } from 'lit/decorators.js';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
+import { styleMap } from 'lit/directives/style-map.js';
 // v0.8.4 (#250 Phase A): list virtualization. Imported as a side-effect so
 // `<lit-virtualizer>` registers as a custom element before chat-view's
 // template tries to mount it. Only sessions lists with > 50 rows hit the
@@ -363,7 +364,7 @@ export class ChatView extends LitElement {
         padding: 0 var(--sp-1);
         background: var(--surface-1);
         border: 1px solid var(--border);
-        border-radius: 8px;
+        border-radius: var(--radius-md);
         font-size: var(--text-2xs);
         font-weight: var(--weight-semibold);
         color: var(--text-muted);
@@ -435,12 +436,13 @@ export class ChatView extends LitElement {
 
       /* Chat Content */
       .chat-content {
+        position: relative;
         display: flex;
         flex-direction: column;
         flex: 1;
         overflow: hidden;
-        /* v0.8.1 #247 — leave room for the inspector rail's collapsed
-           strip (40px) which overlays the right edge via fixed-position. */
+        /* Room for the inspector rail's collapsed strip, which overlays
+           the right edge. */
         padding-right: calc(var(--control-md) + var(--sp-2));
       }
 
@@ -846,7 +848,7 @@ export class ChatView extends LitElement {
         padding: 1px var(--sp-1-5);
         font-family: var(--font-mono);
         font-size: 0.9em;
-        border-radius: 3px;
+        border-radius: var(--radius-xs);
       }
       /* Code blocks and syntax colors come from codeStyles. */
 
@@ -1008,7 +1010,6 @@ export class ChatView extends LitElement {
         justify-content: center;
         height: 100%;
         gap: var(--sp-2);
-        opacity: 0.5;
       }
 
       .empty-title { font-size: var(--text-base); font-weight: var(--weight-semibold); color: var(--text); }
@@ -1075,6 +1076,9 @@ export class ChatView extends LitElement {
       }
 
       .tp-tool-list {
+        display: flex;
+        flex-direction: column;
+        gap: var(--sp-1);
         padding: 0 var(--sp-3) var(--sp-2);
       }
 
@@ -1241,6 +1245,11 @@ export class ChatView extends LitElement {
         color: var(--text-muted);
         margin: var(--sp-0-5) 0;
       }
+      .skill-chip-popover .pop-r.spaced { margin-top: var(--sp-1-5); }
+      .skill-chip-popover .pop-score { color: var(--text-muted); font-weight: var(--weight-regular); }
+      .chip-trigger { color: var(--text-muted); }
+      .steer-body { flex: 1; min-width: 0; }
+      .empty.compact { height: auto; padding: var(--sp-4) 0; }
       .skill-chip-popover .pop-r b {
         color: var(--text);
         font-weight: var(--weight-medium);
@@ -2578,7 +2587,7 @@ export class ChatView extends LitElement {
           id="session-import-input"
           type="file"
           accept="application/json,.json"
-          style="display:none"
+          hidden
           aria-label="Import session JSON"
           @change=${this._importSessionFile}
         />
@@ -2652,7 +2661,7 @@ export class ChatView extends LitElement {
                       cta-event="cc-empty-new-session"
                       @cc-empty-new-session=${this._createSession}
                     ></crowclaw-empty>`
-                  : html`<div class="empty" style="padding:20px 0"><div class="empty-subtitle">No matching sessions</div></div>`
+                  : html`<div class="empty compact"><div class="empty-subtitle">No matching sessions</div></div>`
                 : this._pagedSessions.length > 50
                   ? html`
                       <!-- v0.8.4 (#250 Phase A): virtualize once we cross
@@ -2683,7 +2692,7 @@ export class ChatView extends LitElement {
         ` : nothing}
 
         <!-- Chat Content -->
-        <div class="chat-content" style="position:relative">
+        <div class="chat-content">
           <crowclaw-button
             class="sess-toggle-btn"
             variant="secondary"
@@ -2915,7 +2924,7 @@ export class ChatView extends LitElement {
           <span class="sess-badge">${s.messageCount}</span>
         </div>
         ${s.contextPct !== undefined ? html`
-          <div class="sess-ctx"><div class="sess-ctx-bar" style="width:${Math.min(100, s.contextPct)}%"></div></div>
+          <div class="sess-ctx"><div class="sess-ctx-bar" style=${styleMap({ width: `${Math.min(100, s.contextPct)}%` })}></div></div>
         ` : nothing}
         ${showPreview ? html`
           <div class="sess-preview-tooltip" role="tooltip" aria-label="Session preview">
@@ -3094,7 +3103,7 @@ export class ChatView extends LitElement {
         </div>
         ${liveEntries.length > 0 ? html`
           <div class="tp-section-label">Live tool calls</div>
-          <div class="tp-tool-list" style="display:flex;flex-direction:column;gap:var(--sp-1);">
+          <div class="tp-tool-list">
             ${liveEntries.map((entry) => html`
               <crowclaw-tool-call-trace .entry=${entry}></crowclaw-tool-call-trace>
             `)}
@@ -3148,19 +3157,19 @@ export class ChatView extends LitElement {
               <span class="chip-icon" aria-hidden="true">&#9733;</span>
               ${m.name}
               ${m.matchedTriggers.length > 0
-                ? html`<span style="opacity:0.7">&middot; ${m.matchedTriggers[0]}${m.matchedTriggers.length > 1 ? ` +${m.matchedTriggers.length - 1}` : ''}</span>`
+                ? html`<span class="chip-trigger">&middot; ${m.matchedTriggers[0]}${m.matchedTriggers.length > 1 ? ` +${m.matchedTriggers.length - 1}` : ''}</span>`
                 : nothing}
               ${open
                 ? html`
                     <div class="skill-chip-popover" role="dialog" aria-label=${`${m.name} match details`}>
-                      <div class="pop-h">${m.name} <span style="opacity:0.6;font-weight: var(--weight-regular)">(score ${m.score})</span></div>
+                      <div class="pop-h">${m.name} <span class="pop-score">(score ${m.score})</span></div>
                       ${m.reasons.length > 0
                         ? m.reasons.map((r) => html`<div class="pop-r">${r}</div>`)
                         : html`<div class="pop-r">matched (no detailed reasons)</div>`}
                       ${m.matchedTools.length > 0
                         ? html`<div class="pop-r"><b>Tools</b>: ${m.matchedTools.join(', ')}</div>`
                         : nothing}
-                      <div class="pop-r" style="margin-top:var(--sp-1-5)">
+                      <div class="pop-r spaced">
                         <b>Activated</b> ${this.skillActivationCounts[m.name] ?? 1} time${(this.skillActivationCounts[m.name] ?? 1) === 1 ? '' : 's'} this session
                       </div>
                     </div>
@@ -3243,7 +3252,7 @@ export class ChatView extends LitElement {
             <path d="M5 12h14"/>
             <path d="m12 5 7 7-7 7"/>
           </svg>
-          <div style="flex:1;min-width:0;">
+          <div class="steer-body">
             <span class="role-tag">steer</span>
             <div class="md">${unsafeHTML(renderMarkdown(msg.content))}</div>
             ${msg.createdAt ? html`<div class="msg-time">${timeAgo(msg.createdAt)}</div>` : nothing}

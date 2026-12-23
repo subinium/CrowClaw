@@ -1,23 +1,28 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { DASHBOARD_HTML } from '../packages/web/src/index.js';
+
+const STYLES_CSS = readFileSync(path.resolve(__dirname, '../packages/web/ui/src/styles.css'), 'utf-8');
 
 describe('Dashboard UX Polish', () => {
   describe('CSS Variables', () => {
     // v0.10.0: the compat aliases (--bg-primary, --text-primary, --warning,
-    // --radius, ...) were migrated and deleted; assert the canonical set.
+    // --radius, ...) were migrated and deleted; assert the canonical set in
+    // source so the check does not depend on a rebuilt bundle.
     it('defines the canonical design tokens', () => {
       for (const token of [
         '--bg', '--surface-1', '--surface-2', '--border', '--text', '--text-muted',
         '--accent', '--accent-hover', '--success', '--warn', '--error', '--info',
         '--font-mono', '--font-sans', '--radius-sm', '--focus-ring',
       ]) {
-        expect(DASHBOARD_HTML).toContain(`${token}:`);
+        expect(STYLES_CSS).toContain(`${token}:`);
       }
     });
 
     it('no longer ships the removed compat aliases', () => {
       for (const alias of ['--bg-primary', '--bg-secondary', '--bg-card', '--text-primary', '--text-secondary', '--warning:']) {
-        expect(DASHBOARD_HTML).not.toContain(alias);
+        expect(STYLES_CSS).not.toContain(alias);
       }
     });
 

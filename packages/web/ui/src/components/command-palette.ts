@@ -195,7 +195,7 @@ export class CrowClawCommandPalette extends LitElement {
       color: var(--text-muted);
       background: var(--surface-1);
       border: 1px solid var(--border);
-      border-radius: 4px;
+      border-radius: var(--radius-xs);
     }
 
     .tabs {
@@ -236,7 +236,7 @@ export class CrowClawCommandPalette extends LitElement {
     .list::-webkit-scrollbar { width: 6px; }
     .list::-webkit-scrollbar-thumb {
       background: var(--tint-strong);
-      border-radius: 4px;
+      border-radius: var(--radius-xs);
     }
 
     .row {
@@ -261,7 +261,7 @@ export class CrowClawCommandPalette extends LitElement {
       font-family: var(--font-mono);
       color: var(--text-muted);
       background: var(--surface-1);
-      border-radius: 4px;
+      border-radius: var(--radius-xs);
       flex-shrink: 0;
     }
     .row .body {
@@ -291,6 +291,14 @@ export class CrowClawCommandPalette extends LitElement {
       text-align: center;
       font-size: var(--text-sm);
       color: var(--text-muted);
+    }
+
+    .empty.group-label {
+      padding: var(--sp-2) var(--sp-5) var(--sp-1);
+      text-align: left;
+      font-size: var(--text-2xs);
+      letter-spacing: var(--tracking-caps);
+      text-transform: uppercase;
     }
 
     .footer {
@@ -555,9 +563,7 @@ export class CrowClawCommandPalette extends LitElement {
 
   private _renderRecents() {
     return html`
-      <div class="empty" style="text-align:left;padding:var(--sp-2) var(--sp-5) var(--sp-1);font-size: var(--text-2xs);letter-spacing:0.6px;text-transform:uppercase;">
-        Recent
-      </div>
+      <div class="empty group-label">Recent</div>
       ${this._recent.map(
         (q) => html`
           <div class="row" @click=${() => { this._query = q; this._inputEl.value = q; this._activeIndex = 0; }}>

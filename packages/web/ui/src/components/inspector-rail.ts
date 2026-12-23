@@ -99,7 +99,7 @@ export class CrowClawInspectorRail extends LitElement {
     .tab:focus { outline: none; }
     .tab:focus-visible {
       outline: var(--focus-ring);
-      outline-offset: -2px;
+      outline-offset: calc(var(--focus-ring-offset) * -1);
     }
     .tab[aria-selected='true'] {
       color: var(--text);
