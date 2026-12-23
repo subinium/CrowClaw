@@ -70,8 +70,9 @@ the dashboard token.
   key is derived from `CROWCLAW_DASHBOARD_TOKEN`. Both values can come from the
   secret chain (`op://`, keychain). If neither is set, no sessions are issued,
   and OIDC stays disabled.
-- **Logout:** `POST /api/auth/logout` revokes the `sid` and expires every auth
-  cookie. The revocation list is in memory, so a restart forgets it.
+- **Logout:** `POST /api/auth/logout` revokes the `sid`, expires every auth
+  cookie and closes the WebSockets opened with that session (close code 1008,
+  "session ended"). The revocation list is in memory, so a restart forgets it.
 - **Revoke everything:** rotate `CROWCLAW_SESSION_SECRET`. Rotating the
   dashboard token always invalidates token sessions, because of `tkh`, even
   when a session secret is set.

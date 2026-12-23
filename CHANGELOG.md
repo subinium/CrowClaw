@@ -5,6 +5,221 @@ All notable changes to CrowClaw will be documented in this file.
 > Releases v0.2.0 through v0.3.4 were tracked in GitHub Releases. See
 > https://github.com/subinium/hermes-agent-typescript/releases for details.
 
+## [Unreleased] — v0.10.0 polish wave
+
+A sweep across the whole stack: the realtime kernel and sockets, auth and SSO,
+tailnet, a hand-editable harness, the dashboard design system, module weight,
+and a long tail of correctness fixes. Seven parallel workstreams plus
+integration fixes; **4,165 tests passing** (up from 3,585 on v0.9.0) on Node 22
+and 26.
+
+### Behaviour changes to know before upgrading
+
+- `crowclaw serve` binds `127.0.0.1` by default and reads `--host` or
+  `CROWCLAW_HOST`. It no longer reads `HOST`, which shells often export as the
+  machine name. `scripts/docker-serve.mjs` still uses `HOST` (default
+  `0.0.0.0`, container convention).
+- Saved agent settings now reach the agent: `concurrentToolCalls` (default
+  `false`) is honoured, and a non-empty `systemPrompt` replaces the entrypoint
+  prompt. Lifting the dangerous-tool approval gate needs
+  `CROWCLAW_ALLOW_UNGATED_TOOLS=1`.
+- `POST /api/config` returns 501 and points at `/api/harness`.
+- `/api/mcp/connect` and `/api/mcp/disconnect` are gone. They had no handler.
+- The session cookie is v2 (`__Host-crowclaw_session` over HTTPS,
+  `crowclaw_session` otherwise). The legacy `crowclaw_auth` cookie is accepted
+  for one release and upgraded on `/api/auth/check`.
+- `@crowclaw/shared` no longer re-exports `writeSecretAtomic` from its root;
+  import it from `@crowclaw/shared/node`.
+- The default `web-research` preset now lists skills that ship built in
+  (`web-scraping`, `literature-search`, `technology-comparison`).
+
+### Realtime kernel and sockets
+
+- Typed realtime kernel in `@crowclaw/shared/kernel`:
+  - The v1 envelope `{v, seq, ts, type, sessionId?, data}` and control frames:
+    hello, heartbeat, pong, resync, dropped.
+  - A 1000-entry replay ring buffer with `since(seq)`.
+  - Exact, prefix and session subscribe filters.
+  - `EventBus` publishes through it, and session lifecycle topics are emitted
+    (`active_changed`, `aborted`, `compacted`, `steered`).
+- WebSocket protocol v1:
+  - `subscribe {topics, sessionId, since}` replays missed events or answers
+    `resync`.
+  - One heartbeat carries client counts and per-client drops.
+  - Backpressure via `bufferedAmount`: the oldest frames are dropped and the
+    client is told.
+  - Inbound frames are capped at 64 KiB, and unauthenticated sockets close
+    after 10 s.
+  - Browser handshakes must be same-origin or in `CROWCLAW_ALLOWED_ORIGINS`.
+- `/api/events` (SSE):
+  - Can be resumed: `retry`, `id: <seq>`, and `Last-Event-ID` or `?since`.
+  - `?v=1` switches to envelope frames; `?topics=` and `?sessionId=` filter.
+  - Slow consumers get a drop count.
+- The chat stream:
+  - Sends keep-alive pings and exactly one terminal `done`.
+  - A client disconnect aborts the run instead of reporting a false error.
+  - Each tool call renders as one card: the provider `toolCallId` now reaches
+    `ToolExecutionContext`.
+- `serveNode` is a shared Node host for `crowclaw serve`, `docker-serve` and
+  `serve-local`. It:
+  - streams bodies with backpressure;
+  - caps request bodies (`CROWCLAW_MAX_BODY_BYTES`, default 10 MiB);
+  - keeps every `Set-Cookie`;
+  - stamps the socket peer;
+  - completes WebSocket upgrades through the normal auth path;
+  - drains in-flight requests and sockets on shutdown.
+- The dashboard client:
+  - deduplicates by `seq` and resubscribes from the last `seq` after a
+    reconnect;
+  - reconnects with full-jitter backoff (immediately on `online` or when the
+    tab becomes visible);
+  - falls back to SSE and probes back to WebSocket.
+  - Replayed lifecycle events update the views without stale toasts.
+- The SSE parser follows the spec: multi-line data, CRLF/CR, comments and
+  chunk splits.
+
+### Auth and SSO
+
+- One identity model for every `/api/*` and `/ws` request, with roles owner,
+  operator and viewer:
+  - Viewers are read-only and never privileged on `/ws`.
+  - Operators cannot reconfigure security-sensitive surfaces.
+  - The caller-scope header can only narrow access.
+- Sign-in methods: dashboard token, signed session cookie v2 (HMAC WebCrypto,
+  7-day sliding refresh), OIDC authorization code with PKCE, state, nonce and
+  JWKS, Tailscale identity (serve headers, or LocalAPI whois on direct tailnet
+  binds), Cloudflare Access JWT, and the tokenless local operator. The local
+  operator applies only to a loopback bind with a loopback peer and no proxy.
+- CSRF checks use Origin / Sec-Fetch-Site. `Secure` follows the request scheme,
+  which fixes the login loop on plain-http tailnet binds.
+- Signing out revokes the session and closes the WebSockets opened with it.
+- Dashboard:
+  - "Sign in with <provider>".
+  - An identity chip showing provider, role and session expiry.
+  - Logout resets the realtime transport and session state.
+- Workers share the session helpers: the `/api/auth/check` shape, the verify
+  rate limit, and an Origin check on cookie-authenticated writes.
+- The general `/api` rate limit is keyed by identity for signed-in callers
+  (`CROWCLAW_API_RATE_LIMIT_AUTHENTICATED`, default 600/min). Anonymous callers
+  keep the per-IP limit (`CROWCLAW_API_RATE_LIMIT`, default 100/min). A few
+  dashboard refreshes no longer return 429.
+- Guide: `docs/auth-sso.md`.
+
+### Tailnet
+
+- A Tailscale LocalAPI client (`@crowclaw/runtime-node/tailscale`) provides
+  status, whois and serve config over the tailscaled socket. It falls back to
+  the CLI for the macOS GUI app.
+- The tailnet bind fails closed. An unresolvable address with
+  `CROWCLAW_BIND_TAILNET_ONLY=1` falls back to loopback instead of all
+  interfaces. `CROWCLAW_TAILNET_STRICT=1` refuses to start;
+  `CROWCLAW_TAILNET_IPV6` and `CROWCLAW_TAILNET_WAIT_MS` are new.
+- `crowclaw tailnet status|serve|unserve|whois` wraps the modern
+  `tailscale serve` / `funnel --bg`. Funnel is refused without a dashboard
+  token or SSO.
+- `crowclaw doctor` checks the Tailscale backend, MagicDNS and HTTPS certs, the
+  serve target, funnel exposure and incoherent settings.
+- The gateway SSRF check honours `CROWCLAW_TAILNET_ALLOWLIST`.
+- The deployment guide is rewritten around loopback + `tailscale serve`, with a
+  Docker sidecar compose.
+
+### Harness: edit the agent like a design system
+
+- One versioned harness document covers identity, prompt-section order, model
+  fallback chain, skill pin and priority, toolsets, MCP order, presets and
+  agent loop settings. Routes: `GET/PUT/PATCH /api/harness`, plus validate,
+  export and import with `dryRun`. Edits use ETag / If-Match conflict
+  detection.
+- The `#harness` studio:
+  - Blocks with an inspector, on the design-system primitives.
+  - `<crowclaw-sortable-list>` with pointer and touch drag, a keyboard
+    grab/move/drop flow, aria-live announcements and auto-scroll.
+  - A draft with dirty tracking, Save (Ctrl/Cmd+S) and Revert.
+  - A raw JSON mode with live validation and a diff review.
+  - The `g h` shortcut opens it, and Settings links to it.
+- `crowclaw harness export [file]` and `crowclaw harness import <file>
+  [--dry-run]` round-trip the same document through a file you can review in
+  git.
+- At runtime, the AgentConfig, an N-entry fallback chain, custom toolsets,
+  skill pin and priority, and the active preset's model, tools and prompt
+  append are now applied.
+- Guide: `docs/harness.md`.
+
+### Dashboard and design system
+
+- `docs/design-system.md` and a hidden `#design` living style guide show every
+  token and primitive in both themes.
+- Tokens:
+  - Tokens cover type, weight, leading, tracking, spacing, control heights,
+    z-index, focus ring, status tints and syntax colors.
+  - Every color token has a light value.
+  - Compat aliases, hex fallbacks, rgba literals and px font sizes are gone
+    from components, and source-level tests guard this.
+- Shared primitives: input, select and textarea styles; a keyboard-operable
+  tablist; an accessible modal (focus trap, Escape, focus restore); a segmented
+  control; `crowclaw-button` with `aria-pressed`; `crowclaw-toggle` with an
+  accessible name.
+- Settings, onboarding and the harness all use them.
+- Fixes:
+  - Onboarding buttons were unstyled.
+  - The `?` shortcut sheet never opened.
+  - Inputs overflowed their column.
+  - The light-theme toggle had a dark thumb.
+  - The automate view crashed on partial learning metrics.
+- The UI API client merges concurrent identical GETs, so a dashboard load makes
+  28 API requests instead of 32.
+
+### Performance and module weight
+
+- Dashboard bundle: 1,612 KB raw / 459 KB gzip down to 884 KB / 210 KB.
+  - highlight.js uses the core build plus 15 grammars, and Google Fonts are
+    replaced by system font stacks.
+  - The dashboard is served static with CSP hashes, a strong ETag, and
+    precompressed br/gzip (304s carry no body).
+  - A gzip budget test guards the size.
+- Lazy loading:
+  - gpt-tokenizer tables, with a calibrated estimate until they load.
+  - Embedded MCP/ACP servers and the code-bridge routes, on first use.
+  - The CLI bin entry.
+  - Built-in skill definitions.
+  - Results: `import('@crowclaw/runtime-node')` drops from about 281 ms to
+    94 ms, and `crowclaw --help` from 92 ms to 61 ms.
+- An opt-in tokenizer stub for Worker bundles cuts the gzip size from 1740 KiB
+  to 219 KiB. It is documented and off by default.
+- Package dependency declarations now match imports. A test enforces this, the
+  `tools -> mcp -> sandbox-executor -> tools` cycle is removed, and
+  `sideEffects: false` is set where verified.
+
+### Fixes
+
+- **Gateway:**
+  - The agent runs once per debounce window, not once per message.
+  - Telegram webhook replies retry through shared delivery, and chunks that
+    were already delivered are not re-sent.
+  - The CLI long-poll dispatch matches the webhook path.
+  - Pairing codes use rejection sampling, and expired codes are refused.
+  - A new pairing code is sent to the sender's private Telegram chat.
+  - Slack signatures use the shared constant-time compare.
+- **JSON-RPC:** ACP and the MCP stdio server follow the 2.0 reply rules (null
+  ids for parse errors, no replies to notifications, batches). The MCP client
+  frames stdio with an NDJSON splitter that is safe for multi-byte UTF-8.
+- **Tool bridge:** the socket protocol is framed, a ready handshake replaces
+  the fixed sleep, and failures after a request is written are not retried.
+  The `tools.web_fetch` aliases resolve, and `await tools` no longer hangs.
+- **Tools:** an unhandled EPIPE in `tts-piper` is fixed.
+- **Deploy:** the Docker image tag is synced with the package version.
+- **Cloudflare:** the route-parity CI check covers the split route modules,
+  harness routes return 501 on Workers, and capabilities no longer claim
+  streaming.
+
+### Known limitations
+
+- Workers have no realtime transport (`/ws`, `/api/events`) and no harness
+  routes.
+- The session revocation list is kept in memory, so a restart forgets it.
+- If a debounce window's leader run fails, follower messages merged into it are
+  not retried individually.
+
 ## [0.9.0] — 2026-05-11 — Hermes v0.12/v0.13 parity wave 1: 24-issue sweep
 
 The first wave of the 49-issue Hermes v0.12 ("Curator") + v0.13 ("Tenacity") parity
