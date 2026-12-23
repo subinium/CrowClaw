@@ -76,7 +76,24 @@ import {
   summarizeProviderPoolFromEnv,
 } from './runtime-init.js';
 import { createRuntimeShutdown } from './runtime-lifecycle.js';
-import { createAuthService, type TailscaleWhois } from './auth/index.js';
+import { createAuthService, readTailscaleSettings, type TailscaleWhois } from './auth/index.js';
+
+/**
+ * Backs Tailscale identity on direct tailnet binds (no `tailscale serve`
+ * headers) with tailscaled's LocalAPI. Loaded lazily so the client never
+ * loads unless CROWCLAW_AUTH_TAILSCALE is on and a tailnet peer connects.
+ */
+function createLocalApiWhois(): TailscaleWhois {
+  let client: import('./tailscale.js').TailscaleClient | null = null;
+  return async (peer) => {
+    if (!client) {
+      const { createTailscaleClient } = await import('./tailscale.js');
+      client = createTailscaleClient();
+    }
+    const result = await client.whois(peer);
+    return result ? { login: result.login, displayName: result.displayName, tags: result.tags } : null;
+  };
+}
 import { randomToken } from '@crowclaw/shared';
 import { createDefaultPluginManager, createRuntimePluginCatalog } from './runtime-plugins.js';
 import { createRuntimeScheduler } from './runtime-scheduler.js';
@@ -521,7 +538,8 @@ export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
     getSessionSecret: () => sessionSecret,
     getOidcClientSecret: () => oidcClientSecret,
     getPublicUrl: () => configStore.getPublicUrl() || publicUrl,
-    whois: (options as NodeRuntimeOptions & { authWhois?: TailscaleWhois }).authWhois,
+    whois: (options as NodeRuntimeOptions & { authWhois?: TailscaleWhois }).authWhois
+      ?? (readTailscaleSettings(runtimeEnv).enabled ? createLocalApiWhois() : undefined),
     log,
   });
 
