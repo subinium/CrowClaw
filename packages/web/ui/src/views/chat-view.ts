@@ -1406,13 +1406,6 @@ export class ChatView extends LitElement {
   @state() private forkAvailableToolsets: string[] = [];
   @state() private showCheckpointPanel = false;
   @state() private checkpointCount = 0;
-  /**
-   * When true, the WS transport has fallen back to SSE-heartbeats-only.
-   * `_sendMessageWithText` then uses the synchronous REST endpoint
-   * (POST /api/sessions/:id) instead of the streaming endpoint, so the
-   * user still gets a reply rather than an apparently-frozen UI. Issue #141.
-   */
-  @state() private transportFallback = false;
 
   @query('#msgInput') private msgInput!: HTMLTextAreaElement;
   @query('.messages') private messagesEl!: HTMLElement;
@@ -1441,9 +1434,15 @@ export class ChatView extends LitElement {
     void this._pollActiveSessions();
   };
 
-  private _transportFallbackHandler = (e: Event) => {
-    const detail = (e as CustomEvent<{ active: boolean }>).detail;
-    this.transportFallback = !!detail?.active;
+  /**
+   * The realtime transport lost events (replay gap, server restart, dropped
+   * frames). Refetch what this view caches; chat streaming itself runs over
+   * its own per-request stream and is unaffected.
+   */
+  private _resyncHandler = () => {
+    void this._loadSessions();
+    void this._pollActiveSessions();
+    if (this.currentSessionId && !this.streaming) this._loadHistory();
   };
 
   /**
@@ -1604,7 +1603,7 @@ export class ChatView extends LitElement {
     // Close context menu on outside click
     this._onDocClick = this._onDocClick.bind(this);
     document.addEventListener('click', this._onDocClick);
-    document.addEventListener('crowclaw:transport-fallback', this._transportFallbackHandler);
+    document.addEventListener('crowclaw:resync', this._resyncHandler);
     document.addEventListener('crowclaw:session-event', this._sessionEventHandler);
     window.addEventListener('crowclaw-event', this._memoryEventHandler);
     // v0.8.1 #250 — replace the 10s active-session poll with a WS-driven
@@ -1626,7 +1625,7 @@ export class ChatView extends LitElement {
       this._bottomObserver = undefined;
     }
     document.removeEventListener('click', this._onDocClick);
-    document.removeEventListener('crowclaw:transport-fallback', this._transportFallbackHandler);
+    document.removeEventListener('crowclaw:resync', this._resyncHandler);
     document.removeEventListener('crowclaw:session-event', this._sessionEventHandler);
     window.removeEventListener('crowclaw-event', this._memoryEventHandler);
     window.removeEventListener('crowclaw-event', this._wsActiveHandler);
@@ -2294,6 +2293,21 @@ export class ChatView extends LitElement {
           this.messages = [...this.messages, { role: 'tool', content: output, name: step.toolName }];
         }
       },
+      // Calls the agent loop did not announce itself (non-streaming
+      // providers, nested agents) complete through `tool-complete`; without
+      // this the card opened by their `tool-start` would spin forever.
+      onToolComplete: (toolCallId, ok, output, durationMs, error) => {
+        const text = output ?? error ?? '';
+        callbacks.onToolEnd(toolCallId, text, ok);
+        if (typeof durationMs === 'number') {
+          const prev = this.liveToolTrace.get(toolCallId);
+          if (prev) {
+            const next = new Map(this.liveToolTrace);
+            next.set(toolCallId, { ...prev, durationMs });
+            this.liveToolTrace = next;
+          }
+        }
+      },
       onIterationStart: (iteration) => {
         this.traceData = { ...this.traceData, iteration, maxIterations: Math.max(this.traceData.maxIterations, iteration + 1) };
         if (this.streamText.trim() || this.streamReasoning.length > 0) {
@@ -2304,29 +2318,6 @@ export class ChatView extends LitElement {
         if (iteration > 0) {
           this.messages = [...this.messages, { role: 'iteration', content: `Iteration ${iteration + 1}` }];
         }
-      },
-      // v0.8.0 (#231): live reasoning lifecycle. Each block opens with a
-      // `reasoning-start`, accumulates content via `reasoning-delta`, and
-      // closes with `reasoning-end`. Deltas attach to the most-recently-
-      // opened block; nested reasoning is impossible per the Hermes flat
-      // contract, so a missing `open` block from a stray delta is a no-op.
-      onReasoningStart: (tag) => {
-        this.thinking = false;
-        this.streamReasoning = [...this.streamReasoning, { tag, content: '', open: true }];
-      },
-      onReasoningDelta: (content) => {
-        const idx = this._lastOpenReasoningIdx();
-        if (idx < 0) return;
-        const next = [...this.streamReasoning];
-        next[idx] = { ...next[idx], content: next[idx].content + content };
-        this.streamReasoning = next;
-      },
-      onReasoningEnd: (_tag) => {
-        const idx = this._lastOpenReasoningIdx();
-        if (idx < 0) return;
-        const next = [...this.streamReasoning];
-        next[idx] = { ...next[idx], open: false };
-        this.streamReasoning = next;
       },
       // v0.8.4 (#181): per-turn skill matching. Emitted by the runtime once
       // skills are matched against the user message. We stash the matches
@@ -2376,55 +2367,9 @@ export class ChatView extends LitElement {
       },
     };
 
-    if (this.transportFallback) {
-      // SSE-fallback path (issue #141): the global event channel can't
-      // carry per-request stream chunks, so we use the synchronous REST
-      // endpoint and surface the final response as a single assistant
-      // message once it arrives. Tool steps and iteration markers are
-      // not visible in this mode — that's the explicit tradeoff.
-      this._sendNonStreaming(this.currentSessionId, text, callbacks);
-      return;
-    }
+    // Chat streams over its own per-request SSE response, independent of
+    // the realtime transport, so it keeps streaming in WS-fallback mode.
     this._streamController = streamMessage(this.currentSessionId, text, callbacks);
-  }
-
-  /**
-   * REST fallback for chat send when WebSocket has degraded to SSE-only.
-   * Uses `POST /api/sessions/:id` which runs `runConfiguredAgent` and
-   * returns the full final response in one shot. Mirrors `streamMessage`
-   * by replaying the result through the same callbacks so existing UI
-   * state machinery stays intact.
-   */
-  private async _sendNonStreaming(sessionId: string, text: string, callbacks: StreamCallbacks) {
-    const controller = new AbortController();
-    this._streamController = controller;
-    try {
-      const result = await api<{ session?: { messages?: Array<{ role: string; content?: string }> }; finalResponse?: string }>(
-        `/api/sessions/${encodeURIComponent(sessionId)}`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ userMessage: text }),
-          signal: controller.signal,
-        },
-      );
-      const finalResponse =
-        typeof result.finalResponse === 'string' && result.finalResponse.length > 0
-          ? result.finalResponse
-          : (() => {
-              const msgs = result.session?.messages ?? [];
-              for (let i = msgs.length - 1; i >= 0; i--) {
-                if (msgs[i].role === 'assistant' && typeof msgs[i].content === 'string') {
-                  return msgs[i].content as string;
-                }
-              }
-              return '';
-            })();
-      if (finalResponse) callbacks.onTextDelta(finalResponse);
-      callbacks.onDone();
-    } catch (err: unknown) {
-      if (err instanceof Error && err.name === 'AbortError') return;
-      callbacks.onError(err instanceof Error ? err.message : 'Request failed');
-    }
   }
 
   private _inputKeydown(e: KeyboardEvent) {
@@ -2499,17 +2444,6 @@ export class ChatView extends LitElement {
     this.streamText += this._pendingDelta;
     this._pendingDelta = '';
     this._scrollToBottomIfPinned();
-  }
-
-  /**
-   * v0.8.0 (#231): index of the most-recently-opened streaming reasoning
-   * block (still awaiting `reasoning-end`). Returns -1 when none is open.
-   */
-  private _lastOpenReasoningIdx(): number {
-    for (let i = this.streamReasoning.length - 1; i >= 0; i--) {
-      if (this.streamReasoning[i].open) return i;
-    }
-    return -1;
   }
 
   /**
