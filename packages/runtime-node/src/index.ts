@@ -543,6 +543,13 @@ export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
     sessionMutex,
     eventBus,
     feedbackLedger,
+    // v0.10.0: lets in-process transports (the CLI's long-poll GatewayRunner)
+    // reuse the webhook path's access policy, idempotency store and debouncer.
+    gatewayIngress: {
+      enforceAccess: enforceGatewayAccess,
+      idempotencyStore: gatewayIdempotencyStore,
+      debouncer: gatewayDebouncer,
+    },
     shutdown,
     autoResumeStartupReady,
     // v0.7.1: exposed so Node entry-points (serve-local.mjs) can wire an
