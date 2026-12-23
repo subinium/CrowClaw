@@ -64,12 +64,27 @@ export interface GatewayActivityLog {
   list(platform?: string | null, requestedLimit?: number): GatewayActivityEntry[];
 }
 
+/** Reply sent to an unpaired sender with their pairing code. */
+export function pairingCodeMessage(code: string): string {
+  return [
+    'This assistant only answers approved users.',
+    `Your pairing code is ${code}. Send it to the operator so they can approve you under Connect in the CrowClaw dashboard.`,
+    'The code expires in 1 hour.',
+  ].join('\n');
+}
+
 export function createGatewayAccessController(options: {
   configStore: RuntimeConfigStore;
   eventBus: EventBus;
   gatewayActivityLog: GatewayActivityLog;
+  /**
+   * Called once when a sender gets a new pairing code, so the code can be
+   * sent back to them in a direct chat (the operator approves it in the
+   * dashboard). Not called again while that code is still pending.
+   */
+  notifyPairing?: (message: NormalizedInboundMessage, code: string, isGroup: boolean) => void;
 }) {
-  const { configStore, eventBus, gatewayActivityLog } = options;
+  const { configStore, eventBus, gatewayActivityLog, notifyPairing } = options;
 
   function getGatewayAccessPolicy(platform: GatewayPlatform): ChannelAccessPolicy | null {
     const config = configStore.getGatewayConfig(platform);
@@ -134,12 +149,19 @@ export function createGatewayAccessController(options: {
     }
 
     configStore.getPendingPairings();
-    const decision = evaluateAccess(
-      message,
-      policy,
-      isGroupMessage(message),
-      configStore.getPendingPairingsMap() as Map<string, PairingChallenge>
-    );
+    const pendingPairings = configStore.getPendingPairingsMap() as Map<string, PairingChallenge>;
+    const pairingKey = `${message.platform}:${message.externalUserId ?? message.userId ?? ''}`;
+    const previousCode = pendingPairings.get(pairingKey)?.code;
+    const group = isGroupMessage(message);
+    const decision = evaluateAccess(message, policy, group, pendingPairings);
+
+    if (decision.reason === 'pairing-required' && decision.pairingCode && decision.pairingCode !== previousCode && notifyPairing) {
+      try {
+        notifyPairing(message, decision.pairingCode, group);
+      } catch {
+        // Best effort: the code is also listed in the dashboard.
+      }
+    }
 
     if (decision.allowed) {
       return null;

@@ -30,7 +30,7 @@ import { createDefaultSecretChain } from './secret-loader.js';
 import { SessionController } from './session-controller.js';
 import { WebSocketManager } from './websocket.js';
 import type { createEmbeddedProtocolServers } from './mcp-acp-embed.js';
-import { createGatewayActivityLog, createGatewayAccessController, createGatewayDelivery } from './gateway-wiring.js';
+import { createGatewayActivityLog, createGatewayAccessController, createGatewayDelivery, pairingCodeMessage } from './gateway-wiring.js';
 import { createAgentBootstrap, isInProgressCheckpoint } from './agent-bootstrap.js';
 import {
   FeedbackLedger,
@@ -538,16 +538,26 @@ export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
       (await loadEmbeddedServers()).embeddedAcpServer.handleRequest(request),
   };
 
-  const { getGatewayAccessPolicy, enforceGatewayAccess } = createGatewayAccessController({
+  const deliverToGateway = createGatewayDelivery({
     configStore,
     eventBus,
     gatewayActivityLog,
   });
 
-  const deliverToGateway = createGatewayDelivery({
+  const { getGatewayAccessPolicy, enforceGatewayAccess } = createGatewayAccessController({
     configStore,
     eventBus,
     gatewayActivityLog,
+    // Tell an unpaired sender their code in the private chat they wrote
+    // from. Only Telegram replies to the sender's own chat today; other
+    // platforms show the code in the dashboard's pairing list.
+    notifyPairing: (message, code, isGroup) => {
+      if (isGroup || message.platform !== 'telegram' || !message.channelId) return;
+      void deliverToGateway(
+        { platform: 'telegram', config: { chatId: String(message.channelId) } },
+        pairingCodeMessage(code),
+      ).catch(() => { /* listed in the dashboard either way */ });
+    },
   });
 
   const { schedulerExecutor, autonomousScheduler } = createRuntimeScheduler({
