@@ -36,7 +36,11 @@ const server = createServer(async (req, res) => {
       body: body && req.method !== 'GET' && req.method !== 'HEAD' ? body : undefined,
     }));
 
-    res.writeHead(response.status, Object.fromEntries(response.headers.entries()));
+    // Keep every Set-Cookie (Object.fromEntries would keep only the last).
+    const outHeaders = Object.fromEntries(response.headers.entries());
+    const setCookies = response.headers.getSetCookie();
+    if (setCookies.length > 0) outHeaders['set-cookie'] = setCookies;
+    res.writeHead(response.status, outHeaders);
     res.end(Buffer.from(await response.arrayBuffer()));
   } catch (error) {
     res.writeHead(500, { 'content-type': 'application/json' });
