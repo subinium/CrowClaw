@@ -352,6 +352,9 @@ describe('crowclaw tailnet command', () => {
     expect((await runTailnetCommand('serve', ['--bogus'], { env: {}, client: null })).output).toContain('unknown option --bogus');
     expect((await runTailnetCommand('nope', [], { env: {}, client: null })).exitCode).toBe(1);
     expect((await runTailnetCommand('help', [], { env: {}, client: null })).exitCode).toBe(0);
+    const serveHelp = await runTailnetCommand('serve', ['--help'], { env: {}, client: null });
+    expect(serveHelp).toMatchObject({ exitCode: 0 });
+    expect(serveHelp.output).toContain('Usage: crowclaw tailnet');
   });
 
   it('unserve removes the handler and flags a lingering funnel', async () => {

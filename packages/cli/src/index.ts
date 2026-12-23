@@ -4,7 +4,7 @@ import { readFile, writeFile, mkdir, access, constants, appendFile, copyFile, re
 import { existsSync, readFileSync, writeFileSync, appendFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
-import { resolveTailnetBindHost } from './commands/tailnet.js';
+import { resolveTailnetBindHost, runTailnetCommand, runTailnetDoctorChecks } from './commands/tailnet.js';
 import type { TailnetDoctorOptions } from './commands/tailnet.js';
 import type { NodeRuntimeOptions } from '@crowclaw/runtime-node';
 import { GatewayRunner, type GatewayStatus } from '@crowclaw/gateway';
@@ -931,11 +931,11 @@ export function renderCliHelp(): string {
     '  chat "msg"          One-shot chat message',
     '  serve               Start HTTP server + dashboard',
     '  gateway status      Show gateway platform connection status',
+    '  gateway connect <p> Connect a platform (e.g., telegram)',
     '  tailnet status      Show Tailscale state, MagicDNS URL and serve/funnel exposure',
     '  tailnet serve       Expose CrowClaw on tailnet HTTPS via `tailscale serve` (--port --https --funnel --dry-run)',
     '  tailnet unserve     Remove the `tailscale serve` handler (--https 443)',
     '  tailnet whois <ip>  Show the Tailscale user and node behind a tailnet IP[:port]',
-    '  gateway connect <p> Connect a platform (e.g., telegram)',
     '  migrate import      Import Hermes/OpenClaw config, memories, personas, skills',
     '  mcp list            List connected MCP servers',
     '  mcp auth <provider> Authenticate with an MCP provider (github, slack, google)',
@@ -1460,7 +1460,6 @@ export async function runDoctor(runtime: CliRuntimeLike, options: DoctorOptions 
   // 8. Tailscale (optional). Best-effort: a probe failure never breaks the report.
   if (options.tailnet !== false) {
     try {
-      const { runTailnetDoctorChecks } = await import('./commands/tailnet.js');
       const tailnet = await runTailnetDoctorChecks(options.tailnet ?? {});
       checks.push(...tailnet.checks);
       issues.push(...tailnet.issues);
@@ -3019,7 +3018,6 @@ export async function runCli(argv: string[], options: CliRunOptions = {}): Promi
   }
   if (parsed.command === 'tailnet') {
     // Talks to tailscaled only; no runtime needed.
-    const { runTailnetCommand } = await import('./commands/tailnet.js');
     const result = await runTailnetCommand(parsed.tailnetSubcommand, parsed.tailnetArgs ?? []);
     if (result.exitCode !== 0) process.exitCode = result.exitCode;
     return result.output;
@@ -3937,7 +3935,6 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     case 'tailnet': {
       // v0.10.0: progress lines stream before `tailscale serve` runs, since it
       // may wait for the operator to enable HTTPS through a printed link.
-      const { runTailnetCommand } = await import('./commands/tailnet.js');
       const result = await runTailnetCommand(parsed.tailnetSubcommand, parsed.tailnetArgs ?? [], {
         log: (line) => stdout.write(line + '\n'),
       });

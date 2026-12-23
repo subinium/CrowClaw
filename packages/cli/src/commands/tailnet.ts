@@ -693,7 +693,8 @@ async function tailnetServe(args: string[], deps: Required<Pick<TailnetCommandDe
       : `CrowClaw is now reachable on your tailnet at ${url}/`,
     '',
     'Next steps:',
-    `  1. Keep CrowClaw on loopback: crowclaw serve --port ${port} (do not set CROWCLAW_BIND_TAILNET_ONLY).`,
+    `  1. Keep CrowClaw on loopback port ${port}: crowclaw serve --port ${port} (no CROWCLAW_BIND_TAILNET_ONLY),`,
+    '     or HOST=127.0.0.1 for scripts/docker-serve.mjs (Docker, launchd).',
     '  2. Trust Tailscale identity headers from serve: set CROWCLAW_AUTH_TAILSCALE=1 (docs/auth-sso.md).',
     '  3. Per-client rate limits: enable trustProxy and set CROWCLAW_TRUSTED_PROXIES=127.0.0.1,::1.',
     '  4. Verify: crowclaw tailnet status   (remove later: crowclaw tailnet unserve' + (https === DEFAULT_HTTPS_PORT ? ')' : ` --https ${https})`),
@@ -761,7 +762,8 @@ export async function runTailnetCommand(
   deps: TailnetCommandDeps = {},
 ): Promise<TailnetCommandResult> {
   const sub = (subcommand ?? 'status').toLowerCase();
-  if (sub === 'help' || sub === '--help' || sub === '-h') return { exitCode: 0, output: renderTailnetHelp() };
+  const wantsHelp = (value: string) => value === 'help' || value === '--help' || value === '-h';
+  if (wantsHelp(sub) || args.some((a) => a === '--help' || a === '-h')) return { exitCode: 0, output: renderTailnetHelp() };
   if (!['status', 'serve', 'unserve', 'whois'].includes(sub)) {
     return { exitCode: 1, output: `Unknown tailnet command: ${subcommand}\n\n${renderTailnetHelp()}` };
   }
