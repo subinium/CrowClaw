@@ -3463,9 +3463,9 @@ export class ChatView extends LitElement {
   }
 
   /**
-   * Save the edited user message. POSTs to the v0.8.1 #241 endpoint
-   * `/api/sessions/:id/edit-from { messageIndex, newContent }` (shipped
-   * by Agent A7) and re-runs from that point. Response shape mirrors
+   * Save the edited user message. POSTs to
+   * `/api/sessions/:id/edit-from { messageIndex, newContent }` and re-runs
+   * from that point. Response shape mirrors
    * `/message` so existing callbacks would re-process it; for now we
    * just trim history locally and fire a fresh stream from the edited
    * message — the server is the authority for both branches.

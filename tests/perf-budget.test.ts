@@ -15,7 +15,7 @@ import { gzipSync } from 'node:zlib';
 import { describe, it, expect } from 'vitest';
 import { DASHBOARD_HTML } from '../packages/web/src/index.js';
 
-/** Measured 188,520 B gzip (804,931 B raw) on 2026-12-23. */
+/** Measured 188,439 B gzip (803,102 B raw) on 2026-12-23. */
 const DASHBOARD_GZIP_BUDGET_BYTES = 217_000;
 const DASHBOARD_RAW_BUDGET_BYTES = 925_000;
 

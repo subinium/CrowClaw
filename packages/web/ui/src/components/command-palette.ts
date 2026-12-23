@@ -457,11 +457,9 @@ export class CrowClawCommandPalette extends LitElement {
 
   private _fire(result: CommandResult, newTab: boolean): void {
     if (this._query.trim()) this._recent = saveRecent(this._query);
-    // v0.8.1 (#248): include a top-level `action` field when the result is an
-    // action so app.ts (Agent A5) can use the same listener path it uses for
-    // shortcut-triggered events (`detail: { action }`). For session/memory/
-    // skill rows, `action` is omitted and the listener reads `detail.result`
-    // as before — this keeps the existing palette UI shape intact.
+    // Actions carry a top-level `action` so app.ts handles palette picks and
+    // keyboard shortcuts through one listener (`detail: { action }`).
+    // Session/memory/skill rows omit it; listeners read `detail.result`.
     const detail: { result: CommandResult; newTab: boolean; action?: string } = { result, newTab };
     if (result.source === 'actions') {
       detail.action = result.id;

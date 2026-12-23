@@ -22,7 +22,7 @@ same PR that needs more, and say why.
 | | Raw | Gzip | `dist/generated.d.ts` |
 | --- | ---: | ---: | ---: |
 | v0.9.0 | 1,612,422 B | 459,488 B | 1,757,015 B |
-| v0.10.0 | 804,931 B | 188,520 B | 84 B |
+| v0.10.0 | 803,102 B | 188,439 B | 84 B |
 
 Where the savings came from:
 - **highlight.js core plus 15 grammars** (`ui/src/lib/highlight.ts`):
