@@ -15,6 +15,7 @@ import {
   gridStyles,
   kvStyles,
   utilityStyles,
+  calloutStyles,
 } from '../lib/shared-styles.js';
 import { onTablistKeydown } from '../lib/tabs.js';
 import { api } from '../lib/api.js';
@@ -483,6 +484,7 @@ export class SettingsView extends LitElement {
     gridStyles,
     kvStyles,
     utilityStyles,
+    calloutStyles,
     css`
       :host {
         display: block;
@@ -2329,6 +2331,7 @@ export class SettingsView extends LitElement {
 
   private _renderPlugins() {
     return html`
+      <p class="callout in">The Harness view edits prompt order, models, skills, tools, MCP and presets as one document, with drag-and-drop reordering, a JSON view and a diff before saving. <a href="#harness">Open Harness</a></p>
       ${this._renderSkillsSection()}
       ${this._renderConfigPresetsSection()}
       <div class="section-block">
@@ -2360,6 +2363,7 @@ export class SettingsView extends LitElement {
         </div>`;
 
     return html`
+      <p class="callout in">The Harness view edits prompt order, models, skills, tools, MCP and presets as one document, with drag-and-drop reordering, a JSON view and a diff before saving. <a href="#harness">Open Harness</a></p>
       <div class="section-block">
         <div class="section-header">Agent Configuration</div>
 
