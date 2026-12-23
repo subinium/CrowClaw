@@ -26,18 +26,104 @@ export interface PromptBuilderInput {
   reasoningGuidance?: boolean | string;
   /** Recalled memories to inject as context. Max ~5 entries recommended. */
   memories?: string[];
+  /**
+   * Operator-authored system prompt from the harness (identity block). Emitted
+   * as the `system` section, separate from `basePrompt` so the runtime-owned
+   * base section (entrypoint prompt + safety notices) can stay locked on.
+   */
+  systemPrompt?: string;
+  /** Section order + enabled flags. Omitted = DEFAULT_PROMPT_SECTION_ORDER, all enabled. */
+  sections?: PromptSectionSetting[];
+}
+
+/** Stable identifiers for the blocks buildSystemPrompt can emit. */
+export type PromptSectionId =
+  | 'persona'
+  | 'system'
+  | 'base'
+  | 'agent'
+  | 'runtime'
+  | 'language'
+  | 'guidance'
+  | 'tools';
+
+export interface PromptSectionSetting {
+  id: string;
+  enabled?: boolean;
+}
+
+export interface ResolvedPromptSection {
+  id: PromptSectionId;
+  enabled: boolean;
+}
+
+export const DEFAULT_PROMPT_SECTION_ORDER: readonly PromptSectionId[] = [
+  'persona',
+  'system',
+  'base',
+  'agent',
+  'runtime',
+  'language',
+  'guidance',
+  'tools',
+];
+
+/**
+ * Sections that cannot be disabled. `base` carries the entrypoint prompt plus
+ * runtime safety notices (prompt-injection warnings, planning directive), so
+ * turning it off would silently drop security guidance.
+ */
+export const LOCKED_PROMPT_SECTIONS: ReadonlySet<PromptSectionId> = new Set<PromptSectionId>(['base']);
+
+export function isPromptSectionId(value: unknown): value is PromptSectionId {
+  return typeof value === 'string' && (DEFAULT_PROMPT_SECTION_ORDER as readonly string[]).includes(value);
+}
+
+/**
+ * Normalize a user-supplied section list: unknown ids and duplicates are
+ * dropped, locked sections are forced on, and ids missing from the list are
+ * re-inserted after their nearest default predecessor so sections added in a
+ * future release still render even with an older saved order.
+ */
+export function resolvePromptSections(sections?: PromptSectionSetting[]): ResolvedPromptSection[] {
+  if (!sections || sections.length === 0) {
+    return DEFAULT_PROMPT_SECTION_ORDER.map((id) => ({ id, enabled: true }));
+  }
+  const resolved: ResolvedPromptSection[] = [];
+  const seen = new Set<PromptSectionId>();
+  for (const entry of sections) {
+    if (!entry || !isPromptSectionId(entry.id) || seen.has(entry.id)) continue;
+    seen.add(entry.id);
+    resolved.push({ id: entry.id, enabled: LOCKED_PROMPT_SECTIONS.has(entry.id) ? true : entry.enabled !== false });
+  }
+  DEFAULT_PROMPT_SECTION_ORDER.forEach((id, defaultIndex) => {
+    if (seen.has(id)) return;
+    let insertAt = 0;
+    for (let i = defaultIndex - 1; i >= 0; i -= 1) {
+      const predecessor = DEFAULT_PROMPT_SECTION_ORDER[i];
+      const at = resolved.findIndex((s) => s.id === predecessor);
+      if (at >= 0) { insertAt = at + 1; break; }
+    }
+    resolved.splice(insertAt, 0, { id, enabled: true });
+    seen.add(id);
+  });
+  return resolved;
 }
 
 export function buildSystemPrompt(input: PromptBuilderInput): string | undefined {
-  const sections: string[] = [];
   const locale = normalizeLocale(input.locale);
+  const content = new Map<PromptSectionId, string>();
 
   if (input.personaPrompt) {
-    sections.push(input.personaPrompt);
+    content.set('persona', input.personaPrompt);
+  }
+
+  if (input.systemPrompt?.trim()) {
+    content.set('system', input.systemPrompt.trim());
   }
 
   if (input.basePrompt?.trim()) {
-    sections.push(input.basePrompt.trim());
+    content.set('base', input.basePrompt.trim());
   }
 
   if (input.agentPreset) {
@@ -46,7 +132,7 @@ export function buildSystemPrompt(input: PromptBuilderInput): string | undefined
       `Goal: ${input.agentPreset.goal}`,
       input.agentPreset.backstory ? `Backstory: ${input.agentPreset.backstory}` : null,
     ].filter(Boolean);
-    sections.push(['Agent identity:', ...identityLines].join('\n'));
+    content.set('agent', ['Agent identity:', ...identityLines].join('\n'));
   }
 
   // #230 (Hermes parity): matched skills are NO LONGER embedded in the system
@@ -64,11 +150,11 @@ export function buildSystemPrompt(input: PromptBuilderInput): string | undefined
   ].filter(Boolean);
 
   if (runtimeLines.length > 0) {
-    sections.push(['Runtime context:', ...runtimeLines].join('\n'));
+    content.set('runtime', ['Runtime context:', ...runtimeLines].join('\n'));
   }
 
   if (input.locale) {
-    sections.push(buildLocaleDirective(locale));
+    content.set('language', buildLocaleDirective(locale));
   }
 
   // Memory context is now injected as an untrusted user-context prefix
@@ -76,11 +162,12 @@ export function buildSystemPrompt(input: PromptBuilderInput): string | undefined
   // See buildMemoryPrefix() for the injection format.
 
   if (input.availableTools && input.availableTools.length > 0) {
-    // Reasoning guidance — injected before tool list so the LLM reads behavior rules first
+    // Reasoning guidance — by default placed before the tool list so the LLM
+    // reads behavior rules first.
     const includeGuidance = input.reasoningGuidance ?? true;
     if (includeGuidance) {
       const guidance = typeof includeGuidance === 'string' ? includeGuidance : buildReasoningGuidance(input.availableTools);
-      sections.push(guidance);
+      content.set('guidance', guidance);
     }
 
     // Deterministic ordering for prompt caching stability (OpenClaw pattern)
@@ -88,7 +175,14 @@ export function buildSystemPrompt(input: PromptBuilderInput): string | undefined
     const toolLines = sortedTools
       .slice(0, 24)
       .map((tool) => `- ${tool.name} (${tool.runtime}, danger:${tool.dangerLevel})`);
-    sections.push(['Available tools:', ...toolLines].join('\n'));
+    content.set('tools', ['Available tools:', ...toolLines].join('\n'));
+  }
+
+  const sections: string[] = [];
+  for (const section of resolvePromptSections(input.sections)) {
+    if (!section.enabled) continue;
+    const text = content.get(section.id);
+    if (text) sections.push(text);
   }
 
   return sections.length > 0 ? sections.join('\n\n') : undefined;

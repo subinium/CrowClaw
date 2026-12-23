@@ -17,7 +17,7 @@ export type {
   LLMOutputTurn,
   LLMOutputDroppedOutcome,
 } from './plugins.js';
-import { buildSystemPrompt, buildMemoryPrefix, normalizeLocale, type PromptBuilderInput, type SupportedLocale } from './prompt-builder.js';
+import { buildSystemPrompt, buildMemoryPrefix, normalizeLocale, type PromptBuilderInput, type PromptSectionSetting, type SupportedLocale } from './prompt-builder.js';
 import { matchSkillManifests, filterAndBudgetSkills, checkSkillGates, localizeSkillFile, type ParsedSkillFile, type SkillManifest } from './skill-manifest.js';
 import type { MatchedSkill } from './prompt-builder.js';
 import type { StreamChunk, StreamingProviderAdapter } from './streaming.js';
@@ -355,6 +355,8 @@ export interface AgentLoopOptions {
   skills?: ParsedSkillFile[];
   agentPreset?: { role: string; goal: string; backstory?: string };
   personaPrompt?: string;
+  /** Harness prompt settings: operator system prompt (`system` section) and section order/toggles. */
+  prompt?: { systemPrompt?: string; sections?: PromptSectionSetting[] };
   /** Max total tokens per run (context window budget). Track 1.2 */
   maxTokens?: number;
   /** Optional detailed usage tracker. Track 1.2 */
@@ -689,6 +691,7 @@ export class AgentLoop {
   private readonly skills: ParsedSkillFile[];
   private readonly agentPreset?: { role: string; goal: string; backstory?: string };
   private readonly personaPrompt?: string;
+  private readonly promptOptions: { systemPrompt?: string; sections?: PromptSectionSetting[] };
   private readonly maxTokens?: number;
   private readonly usageTracker?: DetailedUsageTracker;
   private readonly checkpointStore?: CheckpointStore;
@@ -758,6 +761,7 @@ export class AgentLoop {
     });
     this.agentPreset = options.agentPreset;
     this.personaPrompt = options.personaPrompt;
+    this.promptOptions = options.prompt ?? {};
     this.maxTokens = options.maxTokens;
     this.usageTracker = options.usageTracker;
     this.checkpointStore = options.checkpointStore;
@@ -1071,7 +1075,7 @@ export class AgentLoop {
           // No reasoningGuidance (suppressed by absence of availableTools).
         }
       : promptParams;
-    const prompt = buildSystemPrompt(effective);
+    const prompt = buildSystemPrompt({ ...effective, ...this.promptOptions });
     if (!prompt) return prompt;
     if (this.enablePromptCaching) {
       // Annotate system prompt for Anthropic prompt caching.
@@ -3318,7 +3322,7 @@ export function isToolAllowedForFork(session: SessionState, toolName: string): b
   return whitelist.some((entry) => entry === toolName || toolName.startsWith(`${entry}.`));
 }
 
-export { buildSystemPrompt, buildMemoryPrefix, normalizeLocale, type MatchedSkill, type PromptBuilderInput, type SupportedLocale } from './prompt-builder.js';
+export { buildSystemPrompt, buildMemoryPrefix, normalizeLocale, resolvePromptSections, isPromptSectionId, DEFAULT_PROMPT_SECTION_ORDER, LOCKED_PROMPT_SECTIONS, type MatchedSkill, type PromptBuilderInput, type SupportedLocale, type PromptSectionId, type PromptSectionSetting, type ResolvedPromptSection } from './prompt-builder.js';
 
 // #314 — pending-queue primitive (ACP `acp.queue`, REST, WS, dashboard share it).
 export {
@@ -3388,7 +3392,7 @@ export { DetailedUsageTracker, type UsageEntry, type UsageSummary } from './usag
 export { setTelemetryHooks, getTelemetryHooks, type TelemetryHooks, type TelemetrySpan } from './telemetry.js';
 export { ConversationTree, type ConversationBranch, type BranchComparison } from './branching.js';
 
-export { parseSkillFile, renderSkillFile, loadSkillsFromDirectory, matchSkillManifests, filterAndBudgetSkills, checkSkillGates, validateSkillManifest, localizeSkillFile, type SkillManifest, type ParsedSkillFile, type SkillFileSystem, type SkillDirectoryEntry, type SkillConfigRequirements, type SkillValidationResult, type SkillMatchExplanation } from './skill-manifest.js';
+export { parseSkillFile, renderSkillFile, loadSkillsFromDirectory, matchSkillManifests, filterAndBudgetSkills, compareSkillOrder, checkSkillGates, validateSkillManifest, localizeSkillFile, type SkillManifest, type ParsedSkillFile, type SkillFileSystem, type SkillDirectoryEntry, type SkillConfigRequirements, type SkillValidationResult, type SkillMatchExplanation } from './skill-manifest.js';
 
 export { agentPresets, getAgentPreset, listAgentPresets, listAgentPresetNames, type AgentPreset } from './agent-presets.js';
 
