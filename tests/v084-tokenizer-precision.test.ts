@@ -23,8 +23,8 @@
  * file's corpus deliberately picks 5+ token strings.
  */
 
-import { describe, it, expect } from 'vitest';
-import { OpenAICompatibleProvider } from '@crowclaw/providers';
+import { beforeAll, describe, it, expect } from 'vitest';
+import { OpenAICompatibleProvider, preloadTokenizer } from '@crowclaw/providers';
 import type { ConversationMessage } from '@crowclaw/core';
 
 const TOLERANCE = 0.05;
@@ -85,6 +85,11 @@ const CORPUS: readonly CorpusEntry[] = [
     o200kReference: 14,
   },
 ];
+
+// v0.10.0: BPE tables load lazily; precision assertions need them loaded.
+beforeAll(async () => {
+  await preloadTokenizer();
+});
 
 const FRAMING_PER_MESSAGE = 3; // +3 role/message framing tokens (OpenAI chat).
 

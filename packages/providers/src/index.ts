@@ -2,12 +2,17 @@ import type { ConversationMessage, ProviderAdapter, ProviderRequest, ProviderRes
 import { parseSlashToolCall } from '@crowclaw/core';
 import type { StreamChunk, StreamingProviderAdapter } from '@crowclaw/core/streaming';
 import { collectStream } from '@crowclaw/core/streaming';
-// v0.8.4 (#274) — pure-JS BPE tokenizer for ±5% token-count precision against
-// tiktoken reference vectors. Pulled from `gpt-tokenizer`'s per-encoding
-// subpath exports so we only ship the BPE table for the encodings we use
-// (cl100k_base + o200k_base) and never depend on native `.node` bindings.
-import { encode as encodeCl100k } from 'gpt-tokenizer/encoding/cl100k_base';
-import { encode as encodeO200k } from 'gpt-tokenizer/encoding/o200k_base';
+// v0.8.4 (#274) — pure-JS BPE tokenizer (`gpt-tokenizer`) for exact
+// OpenAI-compatible token counts. v0.10.0: the rank tables load lazily, see
+// ./tokenizer.ts.
+import {
+  countTextTokens,
+  estimateTextTokensRaw,
+  getLoadedTokenCounter,
+  isCloudflareWorkersRuntime,
+  warmTokenizer,
+  type TokenizerEncoding,
+} from './tokenizer.js';
 // v0.8.0 (#232) — JSON repair for malformed tool-call arguments.
 import { repairJson, type RepairResult } from './json-repair.js';
 // v0.8.0 (#231 / #236) — reasoning-block parser. Wraps streaming text deltas so
@@ -889,36 +894,39 @@ function countMessageChars(messages: ConversationMessage[]): number {
  * to `cl100k` — that matches OpenAI's tokenizer playground default and gives
  * reasonable behavior for OpenAI-compatible third-party providers.
  */
-function getOpenAIEncodingFamily(model: string): 'o200k' | 'cl100k' {
+function getOpenAIEncodingFamily(model: string): TokenizerEncoding {
   const id = model.toLowerCase();
   return /^(?:gpt-4o|gpt-5|o1|o3|o4|codex)/.test(id) ? 'o200k' : 'cl100k';
 }
 
-/**
- * v0.8.4 (#274): Encode `text` with the actual `gpt-tokenizer` BPE table for
- * the given encoding family and return the token count. This replaces the
- * pre-v0.8.4 char/4 + Unicode-chunk heuristic, which drifted by 30%+ on
- * code-heavy and non-ASCII inputs.
- *
- * `gpt-tokenizer` is a pure-JS implementation — no native `.node` bindings,
- * no postinstall step that runs anything beyond the package's own dev
- * tooling — so this stays safe to ship to Workers / Bun / Deno targets and
- * to import in the browser bundle that powers the dashboard.
- */
-function countEncodedTextTokens(text: string, family: 'o200k' | 'cl100k'): number {
-  if (!text) return 0;
-  const encode = family === 'o200k' ? encodeO200k : encodeCl100k;
-  return encode(text).length;
-}
+/** Chat role names ("system", "user", "assistant", "tool") are one token in both vocabularies. */
+const ROLE_TOKENS = 1;
+/** Role/message framing overhead used by OpenAI chat encodings. */
+const MESSAGE_FRAMING_TOKENS = 3;
 
+/**
+ * Exact count once the encoding's BPE table is loaded (v0.8.4 #274 precision);
+ * before that, a calibrated estimate (see ./tokenizer.ts for error bounds)
+ * while the table loads in the background.
+ */
 function countOpenAIMessageTokens(messages: ConversationMessage[], model: string): number {
   const family = getOpenAIEncodingFamily(model);
+  if (!getLoadedTokenCounter(family)) {
+    warmTokenizer(family);
+    let estimate = 0;
+    for (const msg of messages) {
+      estimate += MESSAGE_FRAMING_TOKENS + ROLE_TOKENS;
+      estimate += estimateTextTokensRaw(msg.content, family);
+      if (msg.name) estimate += estimateTextTokensRaw(msg.name, family);
+    }
+    return Math.ceil(estimate);
+  }
   let total = 0;
   for (const msg of messages) {
-    total += 3; // role/message framing overhead used by OpenAI chat encodings.
-    total += countEncodedTextTokens(msg.role, family);
-    total += countEncodedTextTokens(msg.content, family);
-    if (msg.name) total += countEncodedTextTokens(msg.name, family);
+    total += MESSAGE_FRAMING_TOKENS;
+    total += countTextTokens(msg.role, family);
+    total += countTextTokens(msg.content, family);
+    if (msg.name) total += countTextTokens(msg.name, family);
   }
   return total;
 }
@@ -1482,7 +1490,12 @@ export class EchoProvider implements ProviderAdapter, StreamingProviderAdapter {
 }
 
 export class OpenAICompatibleProvider implements ProviderAdapter, StreamingProviderAdapter {
-  constructor(private readonly config: OpenAICompatibleConfig) {}
+  constructor(private readonly config: OpenAICompatibleConfig) {
+    // Node: start loading the BPE table now so countTokens() is exact by the
+    // first agent turn. Workers: wait for the first countTokens() call so
+    // isolate startup never evaluates the multi-megabyte table.
+    if (!isCloudflareWorkersRuntime()) warmTokenizer(getOpenAIEncodingFamily(config.model));
+  }
 
   /** Issue #72: Validate an OpenAI-shaped key. Static so callers can check
    *  before constructing the provider. Subclasses (NVIDIA, xAI, Gemini) can
@@ -3694,6 +3707,15 @@ export type { StreamChunk, StreamingProviderAdapter } from '@crowclaw/core/strea
 
 // v0.8.0 (#232): JSON repair for malformed tool-call arguments.
 export { repairJson, type RepairResult } from './json-repair.js';
+// v0.10.0 — lazy tokenizer controls. `preloadTokenizer()` resolves once
+// OpenAICompatibleProvider.countTokens() is exact for the requested encoding.
+export {
+  preloadTokenizer,
+  isTokenizerLoaded,
+  estimateTextTokens,
+  countTextTokens,
+  type TokenizerEncoding,
+} from './tokenizer.js';
 
 // Issue #60: Model manifest API
 export {
