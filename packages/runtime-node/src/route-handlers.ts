@@ -87,6 +87,8 @@ import { createScheduledAgentJob } from '@crowclaw/scheduler';
 import { pruneDeadBridgeProcesses } from './bridge-process.js';
 import { handleCodeBridgeRoutes } from './bridge-routes.js';
 import { serveDashboardHtml } from './dashboard-asset.js';
+// Shared strict IP literal parsers (deduplicated into core in v0.10.0).
+import { ipv4ToInt, ipv6ToBigInt } from '@crowclaw/core';
 import { pruneStaleBridgeSessions } from './bridge-state.js';
 import { ensureBrowserSession, pruneStaleBrowserSessions, recordBrowserNavigation } from './browser-state.js';
 import { generateConfigSchema, validateConfigUpdate, diffConfigs } from './config-schema.js';
@@ -180,45 +182,6 @@ export function isLocalOperatorBypassRoute(pathname: string, method: string): bo
 }
 
 export type CidrMatcher = (ip: string) => boolean;
-
-function ipv4ToInt(ip: string): number | null {
-  const parts = ip.split('.');
-  if (parts.length !== 4) return null;
-  let out = 0;
-  for (const part of parts) {
-    const n = Number(part);
-    if (!Number.isInteger(n) || n < 0 || n > 255) return null;
-    out = (out << 8) | n;
-  }
-  return out >>> 0;
-}
-
-function ipv6ToBigInt(ip: string): bigint | null {
-  const dotIdx = ip.lastIndexOf('.');
-  let normalized = ip;
-  if (dotIdx !== -1) {
-    const v4Start = ip.lastIndexOf(':', dotIdx);
-    if (v4Start === -1) return null;
-    const v4 = ipv4ToInt(ip.slice(v4Start + 1));
-    if (v4 === null) return null;
-    normalized = `${ip.slice(0, v4Start + 1)}${(v4 >>> 16).toString(16)}:${(v4 & 0xffff).toString(16)}`;
-  }
-  const parts = normalized.split('::');
-  if (parts.length > 2) return null;
-  const leading = parts[0] ? parts[0].split(':') : [];
-  const trailing = parts[1] ? parts[1].split(':') : [];
-  const fill = 8 - leading.length - trailing.length;
-  if (fill < 0) return null;
-  const groups = [...leading, ...Array(fill).fill('0'), ...trailing];
-  if (groups.length !== 8) return null;
-  let out = 0n;
-  for (const g of groups) {
-    const n = parseInt(g || '0', 16);
-    if (Number.isNaN(n) || n < 0 || n > 0xffff) return null;
-    out = (out << 16n) | BigInt(n);
-  }
-  return out;
-}
 
 export function parseCidrMatcher(entry: string): CidrMatcher | null {
   const [addr, bitsRaw] = entry.split('/');
