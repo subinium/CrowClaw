@@ -128,8 +128,6 @@ const WORKER_UNSUPPORTED_ROUTES = new Set([
   '/api/gateway/pairings',
   '/api/gateway/telegram/webhook',
   '/api/mcp/catalog',
-  '/api/mcp/connect',
-  '/api/mcp/disconnect',
   '/api/mcp/presets/status',
   '/api/mcp/server/request',
   '/api/mcp/server/tools',
@@ -157,6 +155,7 @@ const WORKER_UNSUPPORTED_ROUTES = new Set([
   '/api/structured-output',
   '/api/system/preflight',
   '/api/system/release-check',
+  '/api/skills/reload',
   '/api/system/version',
   '/api/todo',
   '/api/toolset/select',
@@ -1357,6 +1356,11 @@ export default {
       return stub.fetch(new Request(`https://internal/session/${actionPath}${search}`, init));
     }
 
+    // The harness document (/api/harness, /api/harness/*) edits the Node
+    // runtime-config.json; Workers are configured through bindings instead.
+    if (url.pathname === '/api/harness' || url.pathname.startsWith('/api/harness/')) {
+      return unsupportedOnWorkers(url.pathname);
+    }
     const unsupported = maybeUnsupportedOnWorkers(url.pathname);
     if (unsupported) return unsupported;
 
