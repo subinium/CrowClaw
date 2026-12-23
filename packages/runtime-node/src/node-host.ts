@@ -381,7 +381,7 @@ export async function serveNode(runtime: NodeHostRuntime, options: ServeNodeOpti
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws: NodeWebSocket) => {
-      manager.addConnection(ws as unknown as WsSocketLike, decision.privileged);
+      manager.addConnection(ws as unknown as WsSocketLike, decision.privileged, decision.authSid ? { authSid: decision.authSid } : {});
     });
   };
 

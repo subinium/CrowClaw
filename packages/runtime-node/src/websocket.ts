@@ -104,6 +104,8 @@ const BACKPRESSURE_RETRY_MS = 50;
 interface Connection {
   ws: WsSocketLike;
   authenticated: boolean;
+  /** Dashboard session id (`sid`) the socket was opened with; closed when that session is revoked. */
+  authSid?: string;
   /** null = every topic. */
   predicate: EnvelopePredicate | null;
   /** Bus head when the socket joined; live delivery covers everything after it. */
@@ -187,6 +189,17 @@ export class WebSocketManager {
     this.logger = logger;
   }
 
+  /** Close every socket opened with dashboard session `sid` (sign-out, revocation). */
+  closeAuthSession(sid: string): number {
+    let closed = 0;
+    for (const conn of [...this.connections.values()]) {
+      if (conn.authSid !== sid) continue;
+      this.drop(conn, WS_CLOSE.POLICY_VIOLATION, 'session ended');
+      closed += 1;
+    }
+    return closed;
+  }
+
   getStats(): { subscribers: number; clients: number; totalDropped: number } {
     let totalDropped = 0;
     for (const conn of this.connections.values()) totalDropped += conn.droppedTotal;
@@ -215,7 +228,7 @@ export class WebSocketManager {
     this.connections.clear();
   }
 
-  addConnection(ws: WsSocketLike, authenticated = false): boolean {
+  addConnection(ws: WsSocketLike, authenticated = false, meta: { authSid?: string } = {}): boolean {
     let unauthenticated = 0;
     for (const conn of this.connections.values()) {
       if (!conn.authenticated) unauthenticated += 1;
@@ -228,6 +241,7 @@ export class WebSocketManager {
     const conn: Connection = {
       ws,
       authenticated,
+      ...(meta.authSid ? { authSid: meta.authSid } : {}),
       predicate: null,
       joinedAtSeq: this.headSeq(),
       alive: true,
@@ -551,6 +565,7 @@ export const createWebSocketResponse = (
   request: Request,
   manager: WebSocketManager,
   authenticated = false,
+  meta: { authSid?: string } = {},
 ): Response => {
   const upgradeHeader = request.headers.get('Upgrade');
   if (!upgradeHeader || upgradeHeader.toLowerCase() !== 'websocket') {
@@ -567,7 +582,7 @@ export const createWebSocketResponse = (
   const [client, server] = [pair[0], pair[1]];
 
   server.accept();
-  const added = manager.addConnection(server as unknown as WsSocketLike, authenticated);
+  const added = manager.addConnection(server as unknown as WsSocketLike, authenticated, meta);
   if (!added) {
     return new Response('Too many connections', { status: 503 });
   }
@@ -583,8 +598,9 @@ export const handleWebSocketUpgrade = (
   _eventBus: EventBus,
   manager: WebSocketManager,
   authenticated = false,
+  meta: { authSid?: string } = {},
 ): Response => {
-  return createWebSocketResponse(request, manager, authenticated);
+  return createWebSocketResponse(request, manager, authenticated, meta);
 };
 
 /**
@@ -599,6 +615,7 @@ const nodeUpgradeDecisions = new WeakMap<Request, NodeUpgradeDecision>();
 
 export interface NodeUpgradeDecision {
   privileged: boolean;
+  authSid?: string;
 }
 
 export function markNodeUpgrade(request: Request): void {
@@ -609,14 +626,14 @@ export function isNodeUpgrade(request: Request): boolean {
   return nodeUpgradeRequests.has(request);
 }
 
-export function acceptNodeUpgrade(request: Request, privileged: boolean, manager?: WebSocketManager): Response {
+export function acceptNodeUpgrade(request: Request, privileged: boolean, manager?: WebSocketManager, meta: { authSid?: string } = {}): Response {
   const upgradeHeader = request.headers.get('Upgrade');
   if (!upgradeHeader || upgradeHeader.toLowerCase() !== 'websocket') {
     return new Response('Expected WebSocket upgrade', { status: 426 });
   }
   const rejected = originRejection(request, manager);
   if (rejected) return rejected;
-  nodeUpgradeDecisions.set(request, { privileged });
+  nodeUpgradeDecisions.set(request, { privileged, ...(meta.authSid ? { authSid: meta.authSid } : {}) });
   return new Response(null, { status: 204 });
 }
 

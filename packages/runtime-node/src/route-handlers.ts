@@ -5865,8 +5865,10 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
         const privileged = hasRole(wsIdentity, 'operator');
         // Node hosts complete the handshake themselves with the `ws` library
         // after reading this decision; Workers/Bun upgrade via WebSocketPair.
-        if (isNodeUpgrade(request)) return acceptNodeUpgrade(request, privileged, wsManager);
-        return handleWebSocketUpgrade(request, eventBus, wsManager, privileged);
+        // Sockets opened with a dashboard session close when it is revoked.
+        const wsMeta = resolvedAuth.session?.sid ? { authSid: String(resolvedAuth.session.sid) } : {};
+        if (isNodeUpgrade(request)) return acceptNodeUpgrade(request, privileged, wsManager, wsMeta);
+        return handleWebSocketUpgrade(request, eventBus, wsManager, privileged, wsMeta);
       }
 
       // --- Config schema routes ---

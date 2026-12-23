@@ -61,6 +61,8 @@ export interface AuthServiceOptions {
   whois?: TailscaleWhois;
   log?: AuthLogger;
   jwksRefetchCooldownMs?: number;
+  /** Called with the session id after sign-out revokes it (close its sockets, etc.). */
+  onSessionRevoked?: (sid: string) => void;
 }
 
 export interface ResolvedAuth {
@@ -360,7 +362,14 @@ export class AuthService {
       const resolved = await this.resolve(request, net);
       const csrf = checkCsrf(request, path, resolved.via, net, this.env().CROWCLAW_ALLOWED_ORIGINS);
       if (!csrf.ok) return json({ error: 'CSRF check failed', code: 'CSRF_REJECTED', reason: csrf.reason }, { status: 403 });
-      if (resolved.session) this.sessions.revoke(resolved.session);
+      if (resolved.session) {
+        this.sessions.revoke(resolved.session);
+        try {
+          this.options.onSessionRevoked?.(resolved.session.sid);
+        } catch {
+          // Sign-out must succeed even if a listener throws.
+        }
+      }
       // Never re-set a refreshed session on the response that signs out.
       this.pendingCookies.delete(request);
       return json({ ok: true }, { cookies: this.sessions.clearCookies(cookies, net.secure) });

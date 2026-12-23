@@ -319,6 +319,31 @@ describe('WebSocket auth', () => {
     expect(cross.privileged).toBeUndefined();
   });
 
+  it('records the dashboard session on the socket and closes it on sign-out', async () => {
+    process.env.CROWCLAW_DASHBOARD_TOKEN = 'ws-token';
+    const runtime = makeRuntime();
+    const cookie = await sessionCookie(runtime, ['operator']);
+    const request = new Request('http://localhost:3117/ws', { headers: { upgrade: 'websocket', cookie } });
+    markNodeUpgrade(request);
+    await runtime.fetch(request);
+    const decision = takeNodeUpgradeDecision(request);
+    expect(decision?.authSid).toBeTruthy();
+
+    const closed: Array<[number | undefined, string | undefined]> = [];
+    const socket = {
+      readyState: 1,
+      bufferedAmount: 0,
+      send: () => {},
+      close: (code?: number, reason?: string) => { closed.push([code, reason]); },
+      addEventListener: () => {},
+      on: () => {},
+    };
+    runtime.wsManager.addConnection(socket as never, true, { authSid: decision!.authSid });
+    const logout = await call(runtime, '/api/auth/logout', { method: 'POST', headers: { cookie, origin: 'http://localhost:3117' } });
+    expect(logout.status).toBe(200);
+    expect(closed).toEqual([[1008, 'session ended']]);
+  });
+
   it('no-token: local callers are privileged, proxied callers are refused', async () => {
     const runtime = makeRuntime();
     expect((await upgrade(runtime, { origin: 'http://localhost:3117' })).privileged).toBe(true);

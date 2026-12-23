@@ -599,6 +599,7 @@ export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
     whois: (options as NodeRuntimeOptions & { authWhois?: TailscaleWhois }).authWhois
       ?? (readTailscaleSettings(runtimeEnv).enabled ? createLocalApiWhois() : undefined),
     log,
+    onSessionRevoked: (sid) => { wsManager.closeAuthSession(sid); },
   });
 
   // #338 (v0.9.0 Hermes parity): one-shot orphan/stale checkpoint sweep at
