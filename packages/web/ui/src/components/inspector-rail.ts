@@ -52,12 +52,12 @@ export class CrowClawInspectorRail extends LitElement {
       right: 0;
       bottom: 0;
       width: 40px;
-      z-index: 600;
+      z-index: var(--z-drawer);
       display: flex;
-      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif);
-      transition: width var(--duration-normal, 200ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
-      background: var(--surface-1, var(--bg-secondary, #13131a));
-      border-left: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+      font-family: var(--font-sans);
+      transition: width var(--duration-normal) var(--ease-spring);
+      background: var(--surface-1);
+      border-left: 1px solid var(--border);
       box-sizing: border-box;
     }
 
@@ -77,7 +77,7 @@ export class CrowClawInspectorRail extends LitElement {
       flex-direction: column;
       width: 40px;
       flex-shrink: 0;
-      border-right: 1px solid var(--border, rgba(255, 255, 255, 0.06));
+      border-right: 1px solid var(--border);
     }
 
     .tab {
@@ -89,19 +89,19 @@ export class CrowClawInspectorRail extends LitElement {
       width: 100%;
       background: transparent;
       border: none;
-      color: var(--text-muted, #8e8e93);
+      color: var(--text-muted);
       cursor: pointer;
       font-family: inherit;
-      transition: color var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      transition: color var(--duration-fast) var(--ease-spring);
     }
-    .tab:hover { color: var(--text, var(--text-primary, #ededef)); }
+    .tab:hover { color: var(--text); }
     .tab:focus { outline: none; }
     .tab:focus-visible {
-      outline: 2px solid var(--accent, #5b8def);
+      outline: 2px solid var(--accent);
       outline-offset: -2px;
     }
     .tab[aria-selected='true'] {
-      color: var(--text, var(--text-primary, #ededef));
+      color: var(--text);
     }
     .tab[aria-selected='true']::before {
       content: '';
@@ -111,7 +111,7 @@ export class CrowClawInspectorRail extends LitElement {
       bottom: 8px;
       width: 3px;
       border-radius: 0 2px 2px 0;
-      background: var(--accent, #5b8def);
+      background: var(--accent);
     }
 
     .tab-label {
@@ -136,7 +136,7 @@ export class CrowClawInspectorRail extends LitElement {
       position: absolute;
       inset: 0;
       overflow: auto;
-      padding: var(--sp-3, 12px);
+      padding: var(--sp-3);
       box-sizing: border-box;
       display: none;
     }
@@ -146,35 +146,35 @@ export class CrowClawInspectorRail extends LitElement {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: var(--sp-2, 8px) var(--sp-3, 12px);
-      border-top: 1px solid var(--border, rgba(255, 255, 255, 0.06));
-      font-size: var(--text-xs, 11px);
-      color: var(--text-muted, #8e8e93);
+      padding: var(--sp-2) var(--sp-3);
+      border-top: 1px solid var(--border);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
       flex-shrink: 0;
     }
 
     .lock {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: var(--sp-1-5);
       background: transparent;
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      border-radius: var(--radius-sm, 6px);
-      padding: 3px 8px;
-      color: var(--text-muted, #8e8e93);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: var(--sp-0-5) var(--sp-2);
+      color: var(--text-muted);
       font-family: inherit;
-      font-size: var(--text-xs, 11px);
+      font-size: var(--text-xs);
       cursor: pointer;
-      transition: color var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      transition: color var(--duration-fast) var(--ease-spring);
     }
-    .lock:hover { color: var(--text, var(--text-primary, #ededef)); }
+    .lock:hover { color: var(--text); }
     .lock[aria-pressed='true'] {
-      color: var(--accent, #5b8def);
-      border-color: var(--accent, #5b8def);
+      color: var(--accent);
+      border-color: var(--accent);
     }
     .lock:focus { outline: none; }
     .lock:focus-visible {
-      outline: 2px solid var(--accent, #5b8def);
+      outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
 
@@ -191,8 +191,8 @@ export class CrowClawInspectorRail extends LitElement {
         width: 100%;
         height: 44px;
         border-left: none;
-        border-top: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-        transition: height var(--duration-normal, 200ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+        border-top: 1px solid var(--border);
+        transition: height var(--duration-normal) var(--ease-spring);
       }
       :host([expanded]) {
         width: 100%;
@@ -206,7 +206,7 @@ export class CrowClawInspectorRail extends LitElement {
         width: 100%;
         height: 44px;
         border-right: none;
-        border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.06));
+        border-bottom: 1px solid var(--border);
       }
       .tab { height: 44px; flex: 1; }
       .tab[aria-selected='true']::before {

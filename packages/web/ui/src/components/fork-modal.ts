@@ -43,36 +43,36 @@ export class CrowClawForkModal extends LitElement {
   static styles = css`
     :host {
       display: contents;
-      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif);
+      font-family: var(--font-sans);
     }
 
     .parent-card {
-      background: var(--bg-card, rgba(255, 255, 255, 0.04));
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      border-radius: var(--radius-sm, 6px);
-      padding: var(--sp-3, 12px);
-      margin-bottom: var(--sp-4, 16px);
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: var(--sp-3);
+      margin-bottom: var(--sp-4);
     }
 
     .parent-label {
-      font-size: var(--text-xs, 11px);
-      font-weight: 600;
-      color: var(--text-muted, #48484a);
+      font-size: var(--text-xs);
+      font-weight: var(--weight-semibold);
+      color: var(--text-muted);
       text-transform: uppercase;
       letter-spacing: 0.6px;
-      margin-bottom: var(--sp-1, 4px);
+      margin-bottom: var(--sp-1);
     }
 
     .parent-title {
-      font-size: var(--text-sm, 13px);
-      color: var(--text-primary, #ededef);
-      font-weight: 500;
-      margin-bottom: var(--sp-1, 4px);
+      font-size: var(--text-sm);
+      color: var(--text);
+      font-weight: var(--weight-medium);
+      margin-bottom: var(--sp-1);
     }
 
     .parent-preview {
-      font-size: var(--text-xs, 11px);
-      color: var(--text-secondary, #8e8e93);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
       line-height: 1.4;
       max-height: 64px;
       overflow: hidden;
@@ -82,111 +82,111 @@ export class CrowClawForkModal extends LitElement {
     }
 
     .field {
-      margin-bottom: var(--sp-4, 16px);
+      margin-bottom: var(--sp-4);
     }
 
     .field-label {
       display: block;
-      font-size: var(--text-xs, 11px);
-      font-weight: 600;
-      color: var(--text-secondary, #8e8e93);
+      font-size: var(--text-xs);
+      font-weight: var(--weight-semibold);
+      color: var(--text-muted);
       text-transform: uppercase;
       letter-spacing: 0.6px;
-      margin-bottom: var(--sp-2, 8px);
+      margin-bottom: var(--sp-2);
     }
 
     .field-hint {
-      font-size: var(--text-xs, 11px);
-      color: var(--text-muted, #48484a);
-      margin-top: var(--sp-1, 4px);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+      margin-top: var(--sp-1);
     }
 
     textarea {
       width: 100%;
       min-height: 80px;
-      padding: var(--sp-2, 8px) var(--sp-3, 12px);
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      background: var(--bg-input, rgba(255, 255, 255, 0.04));
-      color: var(--text-primary, #ededef);
-      font-size: var(--text-sm, 13px);
+      padding: var(--sp-2) var(--sp-3);
+      border: 1px solid var(--border);
+      background: var(--surface-1);
+      color: var(--text);
+      font-size: var(--text-sm);
       font-family: inherit;
       outline: none;
-      border-radius: var(--radius-sm, 6px);
+      border-radius: var(--radius-sm);
       resize: vertical;
       line-height: 1.5;
       box-sizing: border-box;
     }
 
-    textarea:focus { border-color: var(--accent, #5b8def); }
-    textarea::placeholder { color: var(--text-muted, #48484a); }
+    textarea:focus { border-color: var(--accent); }
+    textarea::placeholder { color: var(--text-muted); }
 
     .toolset-chips {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--sp-2, 8px);
+      gap: var(--sp-2);
     }
 
     .chip {
-      padding: 4px 10px;
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      background: var(--surface-1, rgba(255, 255, 255, 0.03));
-      color: var(--text-secondary, #8e8e93);
-      font-size: var(--text-xs, 11px);
+      padding: var(--sp-1) var(--sp-3);
+      border: 1px solid var(--border);
+      background: var(--surface-1);
+      color: var(--text-muted);
+      font-size: var(--text-xs);
       cursor: pointer;
       border-radius: 12px;
-      transition: all var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      transition: all var(--duration-fast) var(--ease-spring);
       user-select: none;
     }
 
     .chip:hover {
-      border-color: rgba(255, 255, 255, 0.15);
-      color: var(--text-primary, #ededef);
+      border-color: var(--border-strong);
+      color: var(--text);
     }
 
     .chip.selected {
-      background: var(--accent-soft, rgba(224, 85, 69, 0.15));
-      border-color: var(--accent, #5b8def);
-      color: var(--accent-hover, #ff6b5b);
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent-hover);
     }
 
     .toolsets-empty {
-      font-size: var(--text-xs, 11px);
-      color: var(--text-muted, #48484a);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
       font-style: italic;
     }
 
     .footer-actions {
       display: flex;
       justify-content: flex-end;
-      gap: var(--sp-2, 8px);
+      gap: var(--sp-2);
     }
 
     .footer-actions button {
-      padding: 6px 14px;
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      background: var(--surface-1, rgba(255, 255, 255, 0.03));
-      color: var(--text-secondary, #8e8e93);
-      font-size: var(--text-sm, 13px);
-      font-weight: 500;
+      padding: var(--sp-1-5) var(--sp-3);
+      border: 1px solid var(--border);
+      background: var(--surface-1);
+      color: var(--text-muted);
+      font-size: var(--text-sm);
+      font-weight: var(--weight-medium);
       font-family: inherit;
       cursor: pointer;
-      border-radius: var(--radius-sm, 6px);
-      transition: all var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      border-radius: var(--radius-sm);
+      transition: all var(--duration-fast) var(--ease-spring);
     }
 
     .footer-actions button:hover:not(:disabled) {
-      background: var(--bg-card-hover, rgba(255, 255, 255, 0.07));
-      color: var(--text-primary, #ededef);
+      background: var(--surface-2);
+      color: var(--text);
     }
 
     .footer-actions button.primary {
-      background: var(--accent, #5b8def);
-      border-color: var(--accent, #5b8def);
-      color: #fff;
+      background: var(--accent-strong);
+      border-color: var(--accent-strong);
+      color: var(--on-accent);
     }
 
     .footer-actions button.primary:hover:not(:disabled) {
-      background: var(--accent-hover, #ff6b5b);
+      background: var(--accent-strong-hover);
     }
 
     .footer-actions button:disabled {

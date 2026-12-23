@@ -33,26 +33,26 @@ export class CrowClawSteerComposer extends LitElement {
   static styles = css`
     :host {
       display: block;
-      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif);
+      font-family: var(--font-sans);
     }
 
     /* The panel is rendered in a sticky bottom-of-stream position by the
        parent view. The slide animation is purely visual — actual DOM
        presence is governed by the "open" property. */
     .panel {
-      border: 1px solid rgba(255, 214, 10, 0.25);
-      background: rgba(255, 214, 10, 0.05);
-      border-left: 3px solid var(--warning, #ffd60a);
-      border-radius: var(--radius-md, 8px);
-      padding: var(--sp-3, 12px);
+      border: 1px solid var(--warn-border);
+      background: var(--warn-soft);
+      border-left: 3px solid var(--warn);
+      border-radius: var(--radius-md);
+      padding: var(--sp-3);
       display: flex;
       flex-direction: column;
-      gap: var(--sp-2, 8px);
+      gap: var(--sp-2);
       transform: translateY(8px);
       opacity: 0;
       transition:
-        transform var(--duration-normal, 200ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1)),
-        opacity var(--duration-normal, 200ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+        transform var(--duration-normal) var(--ease-spring),
+        opacity var(--duration-normal) var(--ease-spring);
     }
 
     :host([open]) .panel {
@@ -63,10 +63,10 @@ export class CrowClawSteerComposer extends LitElement {
     .header {
       display: flex;
       align-items: center;
-      gap: var(--sp-2, 8px);
-      font-size: var(--text-xs, 11px);
-      color: var(--warning, #ffd60a);
-      font-weight: 600;
+      gap: var(--sp-2);
+      font-size: var(--text-xs);
+      color: var(--warn);
+      font-weight: var(--weight-semibold);
       text-transform: uppercase;
       letter-spacing: 0.6px;
     }
@@ -78,8 +78,8 @@ export class CrowClawSteerComposer extends LitElement {
 
     .header .hint {
       margin-left: auto;
-      font-weight: 400;
-      color: var(--text-muted, #48484a);
+      font-weight: var(--weight-regular);
+      color: var(--text-muted);
       text-transform: none;
       letter-spacing: 0;
     }
@@ -88,25 +88,25 @@ export class CrowClawSteerComposer extends LitElement {
       width: 100%;
       min-height: 48px;
       max-height: 120px;
-      padding: var(--sp-2, 8px) var(--sp-3, 12px);
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      background: var(--bg-input, rgba(255, 255, 255, 0.04));
-      color: var(--text-primary, #ededef);
-      font-size: var(--text-sm, 13px);
+      padding: var(--sp-2) var(--sp-3);
+      border: 1px solid var(--border);
+      background: var(--surface-1);
+      color: var(--text);
+      font-size: var(--text-sm);
       font-family: inherit;
       outline: none;
-      border-radius: var(--radius-sm, 6px);
+      border-radius: var(--radius-sm);
       resize: vertical;
       line-height: 1.5;
       box-sizing: border-box;
     }
 
     textarea:focus {
-      border-color: var(--warning, #ffd60a);
+      border-color: var(--warn);
     }
 
     textarea::placeholder {
-      color: var(--text-muted, #48484a);
+      color: var(--text-muted);
     }
 
     textarea:disabled {
@@ -116,36 +116,36 @@ export class CrowClawSteerComposer extends LitElement {
 
     .actions {
       display: flex;
-      gap: var(--sp-2, 8px);
+      gap: var(--sp-2);
       justify-content: flex-end;
     }
 
     button {
-      padding: 4px 10px;
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      background: var(--surface-1, rgba(255, 255, 255, 0.03));
-      color: var(--text-secondary, #8e8e93);
-      font-size: var(--text-xs, 11px);
-      font-weight: 500;
+      padding: var(--sp-1) var(--sp-3);
+      border: 1px solid var(--border);
+      background: var(--surface-1);
+      color: var(--text-muted);
+      font-size: var(--text-xs);
+      font-weight: var(--weight-medium);
       font-family: inherit;
       cursor: pointer;
-      border-radius: var(--radius-sm, 6px);
-      transition: all var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      border-radius: var(--radius-sm);
+      transition: all var(--duration-fast) var(--ease-spring);
     }
 
     button:hover:not(:disabled) {
-      background: var(--bg-card-hover, rgba(255, 255, 255, 0.07));
-      color: var(--text-primary, #ededef);
+      background: var(--surface-2);
+      color: var(--text);
     }
 
     button.send {
-      background: rgba(255, 214, 10, 0.12);
-      border-color: rgba(255, 214, 10, 0.3);
-      color: var(--warning, #ffd60a);
+      background: var(--warn-soft);
+      border-color: var(--warn-border);
+      color: var(--warn);
     }
 
     button.send:hover:not(:disabled) {
-      background: rgba(255, 214, 10, 0.18);
+      background: var(--warn-border);
     }
 
     button:disabled {

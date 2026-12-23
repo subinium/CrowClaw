@@ -1,5 +1,5 @@
 /**
- * `<crowclaw-button>` — primitive button component (v0.8.1 #246).
+ * `<crowclaw-button>`: the only button primitive. See docs/design-system.md.
  *
  * Variants: primary | secondary | ghost | danger
  * Sizes:    sm | md | lg
@@ -11,12 +11,14 @@
  * `loading=true` disables the click and shows a tiny spinner SVG; the icon
  * slot is hidden while loading so the spinner takes its place.
  *
- * `:focus-visible` ring uses `--accent` so keyboard navigation is obvious
- * across all variants. Hover/active states are CSS-only.
+ * Heights come from --control-sm/md/lg so buttons line up with inputs. The
+ * `:focus-visible` ring is the shared --focus-ring. Filled variants use the
+ * -strong color tokens, which keep white labels above 4.5:1.
  */
 
 import { LitElement, html, css } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
+import { ifDefined } from 'lit/directives/if-defined.js';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 export type ButtonSize = 'sm' | 'md' | 'lg';
@@ -26,7 +28,7 @@ export class CrowClawButton extends LitElement {
   static styles = css`
     :host {
       display: inline-flex;
-      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif);
+      font-family: var(--font-sans);
     }
 
     :host([disabled]),
@@ -38,82 +40,83 @@ export class CrowClawButton extends LitElement {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: var(--sp-2, 8px);
+      gap: var(--sp-2);
       width: 100%;
       border: 1px solid transparent;
-      border-radius: var(--radius-sm, 6px);
+      border-radius: var(--radius-sm);
       font-family: inherit;
-      font-weight: 500;
+      font-weight: var(--weight-medium);
       cursor: pointer;
       user-select: none;
       white-space: nowrap;
       transition:
-        background var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1)),
-        border-color var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1)),
-        color var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+        background var(--duration-fast) var(--ease-spring),
+        border-color var(--duration-fast) var(--ease-spring),
+        color var(--duration-fast) var(--ease-spring);
     }
 
     button:focus { outline: none; }
     button:focus-visible {
-      outline: 2px solid var(--accent, #5b8def);
-      outline-offset: 2px;
+      outline: var(--focus-ring);
+      outline-offset: var(--focus-ring-offset);
     }
 
-    /* Sizes */
+    /* Sizes share the control-height scale with inputs and selects. */
     button.sm {
-      height: 24px;
-      padding: 0 var(--sp-2, 8px);
-      font-size: var(--text-xs, 11px);
+      height: var(--control-sm);
+      padding: 0 var(--sp-2);
+      font-size: var(--text-xs);
     }
     button.md {
-      height: 32px;
-      padding: 0 var(--sp-3, 12px);
-      font-size: var(--text-sm, 13px);
+      height: var(--control-md);
+      padding: 0 var(--sp-3);
+      font-size: var(--text-sm);
     }
     button.lg {
-      height: 40px;
-      padding: 0 var(--sp-4, 16px);
-      font-size: var(--text-base, 14px);
+      height: var(--control-lg);
+      padding: 0 var(--sp-4);
+      font-size: var(--text-base);
     }
 
     /* Variants */
     button.primary {
-      background: var(--accent, #5b8def);
-      border-color: var(--accent, #5b8def);
-      color: #fff;
+      background: var(--accent-strong);
+      border-color: var(--accent-strong);
+      color: var(--on-accent);
     }
     button.primary:hover:not(:disabled) {
-      background: var(--accent-hover, #ff6b5b);
-      border-color: var(--accent-hover, #ff6b5b);
+      background: var(--accent-strong-hover);
+      border-color: var(--accent-strong-hover);
     }
 
     button.secondary {
-      background: var(--surface-2, var(--bg-secondary, #1a1a22));
-      border-color: var(--border, rgba(255, 255, 255, 0.08));
-      color: var(--text, var(--text-primary, #ededef));
+      background: var(--surface-2);
+      border-color: var(--border-strong);
+      color: var(--text);
     }
     button.secondary:hover:not(:disabled) {
-      background: var(--surface-1, rgba(255, 255, 255, 0.06));
-      border-color: var(--border, rgba(255, 255, 255, 0.14));
+      background: var(--border);
+      border-color: var(--control-border);
     }
 
     button.ghost {
       background: transparent;
       border-color: transparent;
-      color: var(--text-muted, #8e8e93);
+      color: var(--text-muted);
     }
     button.ghost:hover:not(:disabled) {
-      background: var(--surface-1, rgba(255, 255, 255, 0.04));
-      color: var(--text, var(--text-primary, #ededef));
+      background: var(--tint-hover);
+      color: var(--text);
     }
 
     button.danger {
-      background: var(--error, #ff453a);
-      border-color: var(--error, #ff453a);
-      color: #fff;
+      background: var(--error-strong);
+      border-color: var(--error-strong);
+      color: var(--on-error);
     }
     button.danger:hover:not(:disabled) {
-      filter: brightness(1.1);
+      background: var(--error-strong-hover);
+      border-color: var(--error-strong-hover);
     }
 
     button:disabled {
@@ -188,7 +191,7 @@ export class CrowClawButton extends LitElement {
         type=${this.type}
         ?disabled=${isDisabled}
         aria-busy=${this.loading ? 'true' : 'false'}
-        aria-label=${this.ariaLabelOverride ?? ''}
+        aria-label=${ifDefined(this.ariaLabelOverride ?? undefined)}
         @click=${this._onClick}
       >
         ${this.loading

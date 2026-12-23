@@ -28,15 +28,15 @@ export class CrowClawDemoBadge extends LitElement {
     .badge {
       display: inline-flex;
       align-items: center;
-      gap: var(--sp-2, 8px);
-      padding: 4px 10px;
-      border-radius: var(--radius-pill, 999px);
-      background: var(--accent-soft, rgba(91, 141, 239, 0.12));
-      border: 1px solid var(--accent, #5b8def);
-      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif);
-      font-size: var(--text-xs, 11px);
-      font-weight: 600;
-      color: var(--accent, #5b8def);
+      gap: var(--sp-2);
+      padding: var(--sp-1) var(--sp-3);
+      border-radius: var(--radius-pill);
+      background: var(--accent-soft);
+      border: 1px solid var(--accent);
+      font-family: var(--font-sans);
+      font-size: var(--text-xs);
+      font-weight: var(--weight-semibold);
+      color: var(--accent);
       letter-spacing: 0.04em;
       text-transform: uppercase;
       user-select: none;
@@ -46,8 +46,8 @@ export class CrowClawDemoBadge extends LitElement {
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: var(--accent, #5b8def);
-      box-shadow: 0 0 6px rgba(91, 141, 239, 0.7);
+      background: var(--accent);
+      box-shadow: 0 0 6px var(--accent-border);
       animation: pulse 1.6s ease-in-out infinite;
     }
 
@@ -56,16 +56,16 @@ export class CrowClawDemoBadge extends LitElement {
     }
 
     .link {
-      color: var(--accent, #5b8def);
+      color: var(--accent);
       text-decoration: none;
-      font-weight: 500;
+      font-weight: var(--weight-medium);
       text-transform: none;
       letter-spacing: 0;
-      font-size: var(--text-xs, 11px);
+      font-size: var(--text-xs);
       cursor: pointer;
-      border-left: 1px solid rgba(91, 141, 239, 0.35);
-      padding-left: var(--sp-2, 8px);
-      margin-left: var(--sp-1, 4px);
+      border-left: 1px solid var(--accent-border);
+      padding-left: var(--sp-2);
+      margin-left: var(--sp-1);
     }
 
     .link:hover {

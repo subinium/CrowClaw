@@ -178,7 +178,7 @@ export class ChatView extends LitElement {
         border-right: 1px solid var(--border);
         display: flex;
         flex-direction: column;
-        background: var(--bg-secondary);
+        background: var(--surface-1);
         flex-shrink: 0;
       }
 
@@ -194,8 +194,8 @@ export class ChatView extends LitElement {
         flex: 1;
         padding: var(--sp-2) var(--sp-3);
         border: 1px solid var(--border);
-        background: var(--bg-input);
-        color: var(--text-primary);
+        background: var(--surface-1);
+        color: var(--text);
         font-size: var(--text-xs);
         font-family: inherit;
         outline: none;
@@ -219,8 +219,8 @@ export class ChatView extends LitElement {
         padding: var(--sp-1) var(--sp-2);
         border: 1px solid var(--border);
         border-radius: var(--radius-sm);
-        background: var(--bg-input);
-        color: var(--text-primary);
+        background: var(--surface-1);
+        color: var(--text);
         font-size: var(--text-xs);
         font-family: inherit;
       }
@@ -244,7 +244,7 @@ export class ChatView extends LitElement {
         gap: var(--sp-2);
         padding: var(--sp-2) var(--sp-3);
         border-bottom: 1px solid var(--border);
-        background: var(--accent-soft, rgba(255,255,255,0.06));
+        background: var(--accent-soft);
         font-size: var(--text-xs);
       }
       .sess-bulk-bar .sess-bulk-count {
@@ -255,7 +255,7 @@ export class ChatView extends LitElement {
       /* v0.8.4 (#192-UI): inline checkbox replaces the previous "menu only"
          actions row so bulk delete is one click away. */
       .sess-check {
-        margin-right: 4px;
+        margin-right: var(--sp-1);
         accent-color: var(--accent);
         cursor: pointer;
       }
@@ -273,11 +273,11 @@ export class ChatView extends LitElement {
         transition: background var(--duration-fast);
       }
 
-      .sess-item:hover { background: var(--bg-card); }
+      .sess-item:hover { background: var(--surface-1); }
       .sess-item.active { background: var(--accent-soft); border-left: 2px solid var(--accent); }
       .sess-item.focused { outline: 2px solid var(--accent); outline-offset: -2px; }
       .sess-item:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
-      .sess-item.selected { background: var(--accent-soft, rgba(255,255,255,0.06)); border-left: 2px solid var(--accent); }
+      .sess-item.selected { background: var(--accent-soft); border-left: 2px solid var(--accent); }
 
       /* v0.8.4 (#192-UI): preview tooltip pinned to the right edge of the
          hovered row. Truncates at 200 chars with ellipsis to keep the
@@ -286,13 +286,13 @@ export class ChatView extends LitElement {
         position: absolute;
         top: 8px;
         left: calc(100% + 8px);
-        z-index: 30;
+        z-index: var(--z-popover);
         width: 320px;
         max-width: 60vw;
         max-height: 200px;
         overflow: hidden;
-        background: var(--bg-secondary, var(--bg-primary));
-        color: var(--text-primary);
+        background: var(--surface-1);
+        color: var(--text);
         border: 1px solid var(--border);
         border-radius: var(--radius-sm);
         padding: var(--sp-2) var(--sp-3);
@@ -306,7 +306,7 @@ export class ChatView extends LitElement {
         display: flex;
         align-items: center;
         gap: var(--sp-2);
-        margin-bottom: 2px;
+        margin-bottom: var(--sp-0-5);
       }
 
       .sess-active-dot {
@@ -319,7 +319,7 @@ export class ChatView extends LitElement {
       }
 
       .sess-id {
-        font-size: 10px;
+        font-size: var(--text-2xs);
         font-family: var(--font-mono);
         color: var(--text-muted);
         letter-spacing: 0.3px;
@@ -327,9 +327,9 @@ export class ChatView extends LitElement {
 
       .sess-title {
         font-size: var(--text-sm);
-        font-weight: 500;
-        color: var(--text-primary);
-        margin-bottom: 2px;
+        font-weight: var(--weight-medium);
+        color: var(--text);
+        margin-bottom: var(--sp-0-5);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -337,11 +337,11 @@ export class ChatView extends LitElement {
 
       .sess-preview {
         font-size: var(--text-xs);
-        color: var(--text-secondary);
+        color: var(--text-muted);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
-        margin-bottom: 4px;
+        margin-bottom: var(--sp-1);
       }
 
       .sess-meta {
@@ -358,13 +358,13 @@ export class ChatView extends LitElement {
         justify-content: center;
         min-width: 18px;
         height: 16px;
-        padding: 0 4px;
+        padding: 0 var(--sp-1);
         background: var(--surface-1);
         border: 1px solid var(--border);
         border-radius: 8px;
-        font-size: 9px;
-        font-weight: 600;
-        color: var(--text-secondary);
+        font-size: var(--text-2xs);
+        font-weight: var(--weight-semibold);
+        color: var(--text-muted);
         font-family: var(--font-mono);
       }
 
@@ -383,7 +383,7 @@ export class ChatView extends LitElement {
         top: var(--sp-2);
         right: var(--sp-2);
         display: none;
-        gap: 2px;
+        gap: var(--sp-0-5);
       }
 
       .sess-item:hover .sess-actions { display: flex; }
@@ -393,20 +393,20 @@ export class ChatView extends LitElement {
         border: none;
         color: var(--text-muted);
         cursor: pointer;
-        font-size: 12px;
-        padding: 2px 4px;
+        font-size: var(--text-xs);
+        padding: var(--sp-0-5) var(--sp-1);
         border-radius: var(--radius-sm);
       }
 
-      .sess-actions button:hover { color: var(--text-primary); background: var(--bg-card-hover); }
+      .sess-actions button:hover { color: var(--text); background: var(--surface-2); }
 
       /* Context menu for session actions */
       .sess-ctx-menu {
         position: absolute;
         top: 28px;
         right: var(--sp-2);
-        z-index: 20;
-        background: var(--bg-secondary);
+        z-index: var(--z-popover);
+        background: var(--surface-1);
         border: 1px solid var(--border);
         border-radius: var(--radius-sm);
         box-shadow: var(--shadow-md);
@@ -420,16 +420,16 @@ export class ChatView extends LitElement {
         padding: var(--sp-2) var(--sp-3);
         border: none;
         background: none;
-        color: var(--text-primary);
+        color: var(--text);
         font-size: var(--text-xs);
         text-align: left;
         cursor: pointer;
         font-family: inherit;
       }
 
-      .sess-ctx-menu button:hover { background: var(--bg-card-hover); }
+      .sess-ctx-menu button:hover { background: var(--surface-2); }
       .sess-ctx-menu button.danger { color: var(--error); }
-      .sess-ctx-menu button.danger:hover { background: rgba(255, 69, 58, 0.1); }
+      .sess-ctx-menu button.danger:hover { background: var(--error-soft); }
 
       /* Chat Content */
       .chat-content {
@@ -439,7 +439,7 @@ export class ChatView extends LitElement {
         overflow: hidden;
         /* v0.8.1 #247 — leave room for the inspector rail's collapsed
            strip (40px) which overlays the right edge via fixed-position. */
-        padding-right: 40px;
+        padding-right: calc(var(--control-md) + var(--sp-2));
       }
 
       /* v0.8.4 #244: .sess-toggle-btn is now a positioning hook for the
@@ -457,13 +457,13 @@ export class ChatView extends LitElement {
         gap: var(--sp-2);
         padding: var(--sp-2) var(--sp-4);
         border-bottom: 1px solid var(--border);
-        background: var(--bg-secondary);
+        background: var(--surface-1);
         flex-wrap: wrap;
       }
 
       .ops-toolbar .ops-label {
         font-size: var(--text-xs);
-        font-weight: 600;
+        font-weight: var(--weight-semibold);
         color: var(--text-muted);
         text-transform: uppercase;
         letter-spacing: 0.8px;
@@ -477,12 +477,12 @@ export class ChatView extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: var(--sp-1);
-        padding: 4px 10px;
+        padding: var(--sp-1) var(--sp-3);
         border: 1px solid var(--border);
         background: var(--surface-1);
-        color: var(--text-secondary);
+        color: var(--text-muted);
         font-size: var(--text-xs);
-        font-weight: 500;
+        font-weight: var(--weight-medium);
         font-family: inherit;
         border-radius: var(--radius-sm);
       }
@@ -501,15 +501,15 @@ export class ChatView extends LitElement {
         gap: var(--sp-2);
         padding: var(--sp-2) var(--sp-4);
         border-bottom: 1px solid var(--border);
-        background: rgba(100, 210, 255, 0.04);
+        background: var(--info-soft);
       }
 
       .steer-overlay input {
         flex: 1;
         padding: var(--sp-2) var(--sp-3);
-        border: 1px solid rgba(100, 210, 255, 0.3);
-        background: var(--bg-input);
-        color: var(--text-primary);
+        border: 1px solid var(--info-border);
+        background: var(--surface-1);
+        color: var(--text);
         font-size: var(--text-xs);
         font-family: inherit;
         outline: none;
@@ -524,7 +524,7 @@ export class ChatView extends LitElement {
       .steer-sticky-wrap {
         padding: var(--sp-2) var(--sp-4);
         border-top: 1px solid var(--border);
-        background: var(--bg-secondary);
+        background: var(--surface-1);
         display: flex;
         flex-direction: column;
         gap: var(--sp-2);
@@ -543,7 +543,7 @@ export class ChatView extends LitElement {
         gap: var(--sp-2);
         padding: var(--sp-2) var(--sp-4);
         border-bottom: 1px solid var(--border);
-        background: rgba(100, 210, 255, 0.04);
+        background: var(--info-soft);
       }
 
       .search-overlay .search-row {
@@ -555,9 +555,9 @@ export class ChatView extends LitElement {
       .search-overlay input {
         flex: 1;
         padding: var(--sp-2) var(--sp-3);
-        border: 1px solid rgba(100, 210, 255, 0.3);
-        background: var(--bg-input);
-        color: var(--text-primary);
+        border: 1px solid var(--info-border);
+        background: var(--surface-1);
+        color: var(--text);
         font-size: var(--text-xs);
         font-family: inherit;
         outline: none;
@@ -576,18 +576,18 @@ export class ChatView extends LitElement {
         cursor: pointer;
       }
 
-      .search-result-item:hover { background: var(--bg-card-hover); }
+      .search-result-item:hover { background: var(--surface-2); }
 
       .search-result-item .sr-role {
-        font-weight: 600;
+        font-weight: var(--weight-semibold);
         color: var(--text-muted);
         text-transform: uppercase;
-        font-size: 9px;
+        font-size: var(--text-2xs);
         margin-right: var(--sp-2);
       }
 
       .search-result-item .sr-content {
-        color: var(--text-secondary);
+        color: var(--text-muted);
       }
 
       /* v0.8.4 #244: legacy checkpoint-overlay/cp-* styles dropped because
@@ -602,15 +602,15 @@ export class ChatView extends LitElement {
         gap: var(--sp-2);
         padding: var(--sp-2) var(--sp-4);
         border-bottom: 1px solid var(--border);
-        background: rgba(255, 255, 255, 0.02);
+        background: var(--tint-subtle);
       }
 
       .rename-overlay input {
         flex: 1;
         padding: var(--sp-2) var(--sp-3);
         border: 1px solid var(--border);
-        background: var(--bg-input);
-        color: var(--text-primary);
+        background: var(--surface-1);
+        color: var(--text);
         font-size: var(--text-xs);
         font-family: inherit;
         outline: none;
@@ -655,8 +655,8 @@ export class ChatView extends LitElement {
         top: 6px;
         display: inline-flex;
         align-items: center;
-        gap: 6px;
-        font-size: 10px;
+        gap: var(--sp-1-5);
+        font-size: var(--text-2xs);
         color: var(--text-muted);
         opacity: 0;
         transition: opacity var(--duration-fast) ease;
@@ -678,14 +678,14 @@ export class ChatView extends LitElement {
         align-self: flex-end;
         margin-left: auto;
         max-width: 70%;
-        background: var(--surface-2, var(--bg-card, rgba(255,255,255,0.04)));
+        background: var(--surface-2);
         border: none;
       }
 
       .msg.assistant {
         background: transparent;
         border: none;
-        padding-left: 24px;
+        padding-left: var(--sp-5);
       }
 
       .msg.assistant .role-indicator { color: var(--text-muted); }
@@ -698,7 +698,7 @@ export class ChatView extends LitElement {
       /* Per-message hover-revealed action row (#241). */
       .msg-actions {
         display: flex;
-        gap: 4px;
+        gap: var(--sp-1);
         margin-top: var(--sp-1);
         opacity: 0;
         transition: opacity var(--duration-fast) ease;
@@ -720,8 +720,8 @@ export class ChatView extends LitElement {
         min-height: 64px;
         padding: var(--sp-2);
         border: 1px solid var(--border);
-        background: var(--bg-input);
-        color: var(--text-primary);
+        background: var(--surface-1);
+        color: var(--text);
         font-size: var(--text-sm);
         font-family: inherit;
         outline: none;
@@ -732,7 +732,7 @@ export class ChatView extends LitElement {
       .msg-edit-wrap textarea:focus { border-color: var(--accent); }
       .msg-edit-actions {
         display: flex;
-        gap: 6px;
+        gap: var(--sp-1-5);
         justify-content: flex-end;
       }
 
@@ -742,7 +742,7 @@ export class ChatView extends LitElement {
         bottom: var(--sp-3);
         left: 50%;
         transform: translateX(-50%);
-        z-index: 6;
+        z-index: var(--z-sticky);
         box-shadow: var(--shadow-md);
       }
 
@@ -753,10 +753,10 @@ export class ChatView extends LitElement {
       }
 
       .msg.system {
-        background: rgba(100, 210, 255, 0.04);
-        border: 1px solid rgba(100, 210, 255, 0.15);
+        background: var(--info-soft);
+        border: 1px solid var(--info-border);
         font-size: var(--text-xs);
-        color: var(--text-secondary);
+        color: var(--text-muted);
       }
 
       .msg.system .role-tag { color: var(--info); }
@@ -765,46 +765,46 @@ export class ChatView extends LitElement {
          apart from generic system notices (compact summaries, restore
          notices, etc.). Issue #144. */
       .msg.steer {
-        background: rgba(255, 214, 10, 0.06);
-        border: 1px solid rgba(255, 214, 10, 0.25);
-        border-left: 3px solid var(--warning);
+        background: var(--warn-soft);
+        border: 1px solid var(--warn-border);
+        border-left: 3px solid var(--warn);
         font-size: var(--text-sm);
-        color: var(--text-primary);
+        color: var(--text);
         display: flex;
         gap: var(--sp-2);
         align-items: flex-start;
       }
       .msg.steer .kind-icon {
         flex-shrink: 0;
-        color: var(--warning);
-        margin-top: 2px;
+        color: var(--warn);
+        margin-top: var(--sp-0-5);
       }
-      .msg.steer .role-tag { color: var(--warning); }
+      .msg.steer .role-tag { color: var(--warn); }
 
       .msg.compact {
-        background: rgba(48, 209, 88, 0.04);
-        border: 1px solid rgba(48, 209, 88, 0.2);
+        background: var(--success-soft);
+        border: 1px solid var(--success-border);
         border-left: 3px solid var(--success);
         font-size: var(--text-xs);
-        color: var(--text-secondary);
+        color: var(--text-muted);
       }
       .msg.compact .role-tag { color: var(--success); }
 
       .msg.checkpoint {
-        background: rgba(100, 210, 255, 0.04);
-        border: 1px solid rgba(100, 210, 255, 0.2);
+        background: var(--info-soft);
+        border: 1px solid var(--info-border);
         border-left: 3px solid var(--info);
         font-size: var(--text-xs);
-        color: var(--text-secondary);
+        color: var(--text-muted);
       }
       .msg.checkpoint .role-tag { color: var(--info); }
 
       .msg.error {
-        background: rgba(255, 69, 58, 0.05);
-        border: 1px solid rgba(255, 69, 58, 0.2);
+        background: var(--error-soft);
+        border: 1px solid var(--error-border);
         border-left: 3px solid var(--error);
         font-size: var(--text-xs);
-        color: var(--text-primary);
+        color: var(--text);
       }
       .msg.error .role-tag { color: var(--error); }
 
@@ -814,7 +814,7 @@ export class ChatView extends LitElement {
         width: 2px;
         height: 14px;
         background: var(--accent);
-        margin-left: 2px;
+        margin-left: var(--sp-0-5);
         animation: blink 0.8s infinite;
         vertical-align: text-bottom;
       }
@@ -822,27 +822,27 @@ export class ChatView extends LitElement {
       @keyframes blink { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0; } }
 
       /* Markdown styles */
-      .md h1, .md h2, .md h3 { margin: var(--sp-3) 0 var(--sp-2); font-weight: 600; }
+      .md h1, .md h2, .md h3 { margin: var(--sp-3) 0 var(--sp-2); font-weight: var(--weight-semibold); }
       .md h1 { font-size: var(--text-lg); }
       .md h2 { font-size: var(--text-base); }
       .md h3 { font-size: var(--text-sm); }
-      .md strong { font-weight: 600; }
+      .md strong { font-weight: var(--weight-semibold); }
       .md em { font-style: italic; }
       .md a { color: var(--accent); }
       .md a:hover { color: var(--accent-hover); }
       .md ul, .md ol { padding-left: var(--sp-5); margin: var(--sp-2) 0; }
-      .md li { margin-bottom: 2px; }
+      .md li { margin-bottom: var(--sp-0-5); }
       .md blockquote {
         border-left: 3px solid var(--accent);
         padding: var(--sp-2) var(--sp-4);
         margin: var(--sp-2) 0;
-        color: var(--text-secondary);
-        background: rgba(255,255,255,0.02);
+        color: var(--text-muted);
+        background: var(--tint-subtle);
       }
       .md hr { border: none; border-top: 1px solid var(--border); margin: var(--sp-3) 0; }
       .md code.md-inline {
-        background: rgba(255,255,255,0.08);
-        padding: 1px 5px;
+        background: var(--tint-strong);
+        padding: 1px var(--sp-1-5);
         font-family: var(--font-mono);
         font-size: 0.9em;
         border-radius: 3px;
@@ -852,7 +852,7 @@ export class ChatView extends LitElement {
         margin: var(--sp-2) 0;
       }
       .md pre.md-pre {
-        background: rgba(0,0,0,0.3);
+        background: var(--backdrop);
         border: 1px solid var(--border);
         padding: var(--sp-3);
         overflow-x: auto;
@@ -865,12 +865,12 @@ export class ChatView extends LitElement {
         position: absolute;
         top: 6px;
         right: 6px;
-        font-size: 10px;
-        padding: 2px 8px;
+        font-size: var(--text-2xs);
+        padding: var(--sp-0-5) var(--sp-2);
         opacity: 0.3;
         background: var(--surface-1);
         border: 1px solid var(--border);
-        color: var(--text-secondary);
+        color: var(--text-muted);
         cursor: pointer;
         border-radius: var(--radius-sm);
         font-family: inherit;
@@ -881,14 +881,14 @@ export class ChatView extends LitElement {
       .tool-step {
         align-self: flex-start;
         max-width: 90%;
-        margin: 2px 0;
+        margin: var(--sp-0-5) 0;
       }
 
       .sf-row {
         display: flex;
         align-items: center;
         gap: var(--sp-2);
-        padding: 6px 12px;
+        padding: var(--sp-1-5) var(--sp-3);
         border: 1px solid var(--border);
         background: var(--surface-1);
         cursor: pointer;
@@ -897,10 +897,10 @@ export class ChatView extends LitElement {
         transition: background var(--duration-fast);
       }
 
-      .sf-row:hover { background: var(--bg-card-hover); }
+      .sf-row:hover { background: var(--surface-2); }
 
-      .sf-row.ok { border-color: rgba(48,209,88,.2); background: rgba(48,209,88,.03); }
-      .sf-row.er { border-color: rgba(255,69,58,.3); background: rgba(255,69,58,.04); }
+      .sf-row.ok { border-color: var(--success-border); background: var(--success-soft); }
+      .sf-row.er { border-color: var(--error-border); background: var(--error-soft); }
 
       .sf-dot {
         width: 6px; height: 6px;
@@ -914,17 +914,17 @@ export class ChatView extends LitElement {
 
       @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
 
-      .sf-name { font-weight: 500; color: var(--text-primary); font-family: var(--font-mono); }
-      .sf-status { margin-left: auto; font-weight: 500; }
+      .sf-name { font-weight: var(--weight-medium); color: var(--text); font-family: var(--font-mono); }
+      .sf-status { margin-left: auto; font-weight: var(--weight-medium); }
       .sf-detail {
         display: none;
-        border: 1px solid rgba(255,255,255,.06);
+        border: 1px solid var(--border);
         border-top: none;
         border-radius: 0 0 6px 6px;
-        padding: 8px 12px;
+        padding: var(--sp-2) var(--sp-3);
         font-family: var(--font-mono);
         font-size: var(--text-xs);
-        color: var(--text-secondary);
+        color: var(--text-muted);
         white-space: pre-wrap;
         word-break: break-all;
         max-height: 200px;
@@ -938,12 +938,12 @@ export class ChatView extends LitElement {
         margin: var(--sp-2) 0;
         display: flex;
         flex-direction: column;
-        gap: 2px;
+        gap: var(--sp-0-5);
       }
 
       .sf-hdr {
         font-size: var(--text-xs);
-        font-weight: 600;
+        font-weight: var(--weight-semibold);
         color: var(--text-muted);
         margin-bottom: var(--sp-1);
       }
@@ -955,8 +955,8 @@ export class ChatView extends LitElement {
         gap: var(--sp-4);
         margin: var(--sp-6) 0;
         padding: var(--sp-2) 0;
-        font-size: 12px;
-        font-weight: 700;
+        font-size: var(--text-xs);
+        font-weight: var(--weight-bold);
         color: var(--accent);
         text-transform: uppercase;
         letter-spacing: 1.5px;
@@ -967,7 +967,7 @@ export class ChatView extends LitElement {
         content: '';
         flex: 1;
         height: 2px;
-        background: linear-gradient(90deg, transparent, rgba(224, 85, 69, 0.3), transparent);
+        background: linear-gradient(90deg, transparent, var(--accent-border), transparent);
       }
 
       /* Chat Input */
@@ -983,8 +983,8 @@ export class ChatView extends LitElement {
         flex: 1;
         padding: var(--sp-3);
         border: 1px solid var(--border);
-        background: var(--bg-input);
-        color: var(--text-primary);
+        background: var(--surface-1);
+        color: var(--text);
         font-size: var(--text-sm);
         font-family: inherit;
         outline: none;
@@ -1020,9 +1020,9 @@ export class ChatView extends LitElement {
 
       /* Retry button */
       .retry-btn {
-        margin-top: 6px;
-        font-size: 10px;
-        padding: 2px 8px;
+        margin-top: var(--sp-1-5);
+        font-size: var(--text-2xs);
+        padding: var(--sp-0-5) var(--sp-2);
         opacity: 0.5;
       }
 
@@ -1039,7 +1039,7 @@ export class ChatView extends LitElement {
         opacity: 0.5;
       }
 
-      .empty-title { font-size: var(--text-base); font-weight: 600; color: #c8cdd6; }
+      .empty-title { font-size: var(--text-base); font-weight: var(--weight-semibold); color: var(--text); }
       .empty-subtitle { font-size: var(--text-xs); color: var(--text-muted); }
 
       /* v0.8.1 #247 — trace panel renders inside the inspector rail's
@@ -1057,27 +1057,27 @@ export class ChatView extends LitElement {
         justify-content: space-between;
         padding: var(--sp-2) var(--sp-3);
         font-size: var(--text-xs);
-        font-weight: 600;
-        color: var(--text-secondary);
+        font-weight: var(--weight-semibold);
+        color: var(--text-muted);
         border-bottom: 1px solid var(--border);
         position: sticky;
         top: 0;
-        background: var(--bg-secondary);
+        background: var(--surface-1);
       }
 
       .tp-hdr .tp-stop-btn {
-        padding: 2px 8px;
-        border: 1px solid rgba(255, 69, 58, 0.3);
-        background: rgba(255, 69, 58, 0.08);
+        padding: var(--sp-0-5) var(--sp-2);
+        border: 1px solid var(--error-border);
+        background: var(--error-soft);
         color: var(--error);
-        font-size: 10px;
-        font-weight: 600;
+        font-size: var(--text-2xs);
+        font-weight: var(--weight-semibold);
         cursor: pointer;
         border-radius: var(--radius-sm);
         font-family: inherit;
       }
 
-      .tp-hdr .tp-stop-btn:hover { background: rgba(255, 69, 58, 0.15); }
+      .tp-hdr .tp-stop-btn:hover { background: var(--error-border); }
 
       .tp-body { padding: var(--sp-2) var(--sp-3); }
 
@@ -1085,15 +1085,15 @@ export class ChatView extends LitElement {
         display: flex;
         justify-content: space-between;
         font-size: var(--text-xs);
-        padding: 2px 0;
+        padding: var(--sp-0-5) 0;
       }
 
       .tp-row span:first-child { color: var(--text-muted); }
-      .tp-row span:last-child { color: var(--text-primary); font-family: var(--font-mono); }
+      .tp-row span:last-child { color: var(--text); font-family: var(--font-mono); }
 
       .tp-section-label {
-        font-size: 9px;
-        font-weight: 600;
+        font-size: var(--text-2xs);
+        font-weight: var(--weight-semibold);
         color: var(--text-muted);
         text-transform: uppercase;
         letter-spacing: 0.8px;
@@ -1110,7 +1110,7 @@ export class ChatView extends LitElement {
         display: flex;
         align-items: center;
         gap: var(--sp-2);
-        padding: 2px 0;
+        padding: var(--sp-0-5) 0;
         font-size: var(--text-xs);
       }
 
@@ -1127,7 +1127,7 @@ export class ChatView extends LitElement {
 
       .tp-tool-entry .tp-tool-name {
         font-family: var(--font-mono);
-        color: var(--text-secondary);
+        color: var(--text-muted);
         flex: 1;
         white-space: nowrap;
         overflow: hidden;
@@ -1141,8 +1141,8 @@ export class ChatView extends LitElement {
       }
 
       .tp-aborting {
-        color: var(--warning);
-        font-weight: 600;
+        color: var(--warn);
+        font-weight: var(--weight-semibold);
         font-size: var(--text-xs);
         padding: var(--sp-2) var(--sp-3);
         animation: pulse 1s infinite;
@@ -1155,9 +1155,9 @@ export class ChatView extends LitElement {
         gap: var(--sp-2);
         padding: var(--sp-2) var(--sp-4);
         border-bottom: 1px solid var(--border);
-        background: rgba(255, 69, 58, 0.04);
+        background: var(--error-soft);
         font-size: var(--text-xs);
-        color: var(--text-secondary);
+        color: var(--text-muted);
       }
 
       .confirm-overlay .confirm-msg {
@@ -1176,12 +1176,12 @@ export class ChatView extends LitElement {
         border: 1px solid var(--border);
         border-radius: var(--radius-md);
         font-size: var(--text-sm);
-        color: var(--text-secondary);
+        color: var(--text-muted);
       }
 
       .thinking-dots {
         display: flex;
-        gap: 4px;
+        gap: var(--sp-1);
       }
 
       .thinking-dots span {
@@ -1202,7 +1202,7 @@ export class ChatView extends LitElement {
 
       /* Message timestamp */
       .msg-time {
-        font-size: 9px;
+        font-size: var(--text-2xs);
         color: var(--text-muted);
         margin-top: var(--sp-1);
         text-align: right;
@@ -1212,72 +1212,72 @@ export class ChatView extends LitElement {
       .skill-chip-row {
         display: flex;
         flex-wrap: wrap;
-        gap: 6px;
+        gap: var(--sp-1-5);
         margin: 0 0 var(--sp-2) 0;
         align-items: center;
       }
       .skill-chip-row .chip-prefix {
-        font-size: 10px;
+        font-size: var(--text-2xs);
         color: var(--text-muted);
-        margin-right: 2px;
+        margin-right: var(--sp-0-5);
       }
       .skill-chip {
         position: relative;
         display: inline-flex;
         align-items: center;
-        gap: 4px;
-        padding: 2px 8px;
-        font-size: 11px;
-        font-family: var(--font-mono, ui-monospace, monospace);
-        color: var(--accent, var(--text-primary));
-        background: var(--surface-2, rgba(255,255,255,0.04));
+        gap: var(--sp-1);
+        padding: var(--sp-0-5) var(--sp-2);
+        font-size: var(--text-xs);
+        font-family: var(--font-mono);
+        color: var(--accent);
+        background: var(--surface-2);
         border: 1px solid var(--border);
         border-radius: 999px;
         cursor: pointer;
       }
       .skill-chip:hover,
       .skill-chip:focus-visible {
-        background: var(--bg-input, rgba(255,255,255,0.08));
+        background: var(--surface-1);
         outline: none;
         border-color: var(--accent);
       }
       .skill-chip .chip-icon {
-        font-size: 10px;
+        font-size: var(--text-2xs);
         opacity: 0.85;
       }
       .skill-chip-popover {
         position: absolute;
         top: calc(100% + 6px);
         left: 0;
-        z-index: 20;
+        z-index: var(--z-popover);
         min-width: 240px;
         max-width: 360px;
-        background: var(--bg-secondary, var(--bg-primary));
+        background: var(--surface-1);
         border: 1px solid var(--border);
         border-radius: var(--radius-sm);
         padding: var(--sp-2) var(--sp-3);
         box-shadow: var(--shadow-md);
         font-size: var(--text-xs);
-        color: var(--text-primary);
+        color: var(--text);
         text-align: left;
         cursor: default;
       }
       .skill-chip-popover .pop-h {
-        font-weight: 600;
+        font-weight: var(--weight-semibold);
         margin-bottom: var(--sp-1);
       }
       .skill-chip-popover .pop-r {
         color: var(--text-muted);
-        margin: 2px 0;
+        margin: var(--sp-0-5) 0;
       }
       .skill-chip-popover .pop-r b {
-        color: var(--text-primary);
-        font-weight: 500;
+        color: var(--text);
+        font-weight: var(--weight-medium);
       }
 
       /* Responsive */
       @media (max-width: 768px) {
-        .sess-sb { position: fixed; left: 0; top: 0; bottom: 0; z-index: 30; box-shadow: var(--shadow-md); }
+        .sess-sb { position: fixed; left: 0; top: 0; bottom: 0; z-index: var(--z-drawer); box-shadow: var(--shadow-md); }
         .sess-sb.hidden { display: none; }
       }
     `,
@@ -3123,7 +3123,7 @@ export class ChatView extends LitElement {
         </div>
         ${liveEntries.length > 0 ? html`
           <div class="tp-section-label">Live tool calls</div>
-          <div class="tp-tool-list" style="display:flex;flex-direction:column;gap:4px;">
+          <div class="tp-tool-list" style="display:flex;flex-direction:column;gap:var(--sp-1);">
             ${liveEntries.map((entry) => html`
               <crowclaw-tool-call-trace .entry=${entry}></crowclaw-tool-call-trace>
             `)}
@@ -3182,14 +3182,14 @@ export class ChatView extends LitElement {
               ${open
                 ? html`
                     <div class="skill-chip-popover" role="dialog" aria-label=${`${m.name} match details`}>
-                      <div class="pop-h">${m.name} <span style="opacity:0.6;font-weight:400">(score ${m.score})</span></div>
+                      <div class="pop-h">${m.name} <span style="opacity:0.6;font-weight: var(--weight-regular)">(score ${m.score})</span></div>
                       ${m.reasons.length > 0
                         ? m.reasons.map((r) => html`<div class="pop-r">${r}</div>`)
                         : html`<div class="pop-r">matched (no detailed reasons)</div>`}
                       ${m.matchedTools.length > 0
                         ? html`<div class="pop-r"><b>Tools</b>: ${m.matchedTools.join(', ')}</div>`
                         : nothing}
-                      <div class="pop-r" style="margin-top:6px">
+                      <div class="pop-r" style="margin-top:var(--sp-1-5)">
                         <b>Activated</b> ${this.skillActivationCounts[m.name] ?? 1} time${(this.skillActivationCounts[m.name] ?? 1) === 1 ? '' : 's'} this session
                       </div>
                     </div>

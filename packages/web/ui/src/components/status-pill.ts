@@ -220,32 +220,32 @@ export class CrowClawStatusPill extends LitElement {
     :host {
       display: inline-block;
       position: relative;
-      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif);
+      font-family: var(--font-sans);
     }
 
     .pill {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 4px 10px;
+      gap: var(--sp-1-5);
+      padding: var(--sp-1) var(--sp-3);
       border-radius: 999px;
-      background: var(--bg-card, rgba(255, 255, 255, 0.04));
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+      background: var(--surface-1);
+      border: 1px solid var(--border);
       cursor: pointer;
-      font-size: var(--text-xs, 11px);
-      color: var(--text-secondary, #8e8e93);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
       user-select: none;
-      transition: background var(--duration-fast, 120ms) ease, border-color var(--duration-fast, 120ms) ease;
+      transition: background var(--duration-fast) ease, border-color var(--duration-fast) ease;
     }
 
     .pill:hover {
-      background: var(--bg-card-hover, rgba(255, 255, 255, 0.07));
-      color: var(--text-primary, #ededef);
+      background: var(--surface-2);
+      color: var(--text);
     }
 
     .pill[aria-expanded='true'] {
-      background: var(--bg-card-hover, rgba(255, 255, 255, 0.07));
-      color: var(--text-primary, #ededef);
+      background: var(--surface-2);
+      color: var(--text);
     }
 
     .dot {
@@ -253,16 +253,16 @@ export class CrowClawStatusPill extends LitElement {
       height: 8px;
       border-radius: 50%;
       flex-shrink: 0;
-      background: var(--text-muted, #48484a);
+      background: var(--text-muted);
     }
 
-    .dot.green { background: var(--success, #30d158); box-shadow: 0 0 6px rgba(48, 209, 88, 0.4); }
-    .dot.yellow { background: var(--warning, #ffd60a); box-shadow: 0 0 6px rgba(255, 214, 10, 0.45); }
-    .dot.red { background: var(--error, #ff453a); box-shadow: 0 0 6px rgba(255, 69, 58, 0.45); }
-    .dot.gray { background: var(--text-muted, #48484a); }
+    .dot.green { background: var(--success); box-shadow: 0 0 6px var(--success-border); }
+    .dot.yellow { background: var(--warn); box-shadow: 0 0 6px var(--warn-border); }
+    .dot.red { background: var(--error); box-shadow: 0 0 6px var(--error-border); }
+    .dot.gray { background: var(--text-muted); }
 
     .label {
-      font-weight: 500;
+      font-weight: var(--weight-medium);
       letter-spacing: 0.01em;
     }
 
@@ -272,15 +272,15 @@ export class CrowClawStatusPill extends LitElement {
       top: calc(100% + 8px);
       right: 0;
       min-width: 280px;
-      background: var(--bg-secondary, #13131a);
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      border-radius: var(--radius-md, 8px);
-      box-shadow: var(--shadow-lg, 0 8px 24px rgba(0, 0, 0, 0.5));
-      padding: 12px;
-      z-index: 500;
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-lg);
+      padding: var(--sp-3);
+      z-index: var(--z-popover);
       display: none;
       flex-direction: column;
-      gap: 8px;
+      gap: var(--sp-2);
     }
 
     .popover[data-open='true'] {
@@ -290,10 +290,10 @@ export class CrowClawStatusPill extends LitElement {
     .row {
       display: flex;
       align-items: flex-start;
-      gap: 8px;
-      padding: 6px 0;
-      border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.06));
-      font-size: var(--text-xs, 11px);
+      gap: var(--sp-2);
+      padding: var(--sp-1-5) 0;
+      border-bottom: 1px solid var(--border);
+      font-size: var(--text-xs);
     }
 
     .row:last-of-type {
@@ -305,65 +305,65 @@ export class CrowClawStatusPill extends LitElement {
       height: 8px;
       border-radius: 50%;
       flex-shrink: 0;
-      margin-top: 4px;
+      margin-top: var(--sp-1);
     }
 
-    .row-dot.green { background: var(--success, #30d158); }
-    .row-dot.yellow { background: var(--warning, #ffd60a); }
-    .row-dot.red { background: var(--error, #ff453a); }
-    .row-dot.gray { background: var(--text-muted, #48484a); }
+    .row-dot.green { background: var(--success); }
+    .row-dot.yellow { background: var(--warn); }
+    .row-dot.red { background: var(--error); }
+    .row-dot.gray { background: var(--text-muted); }
 
     .row-body {
       flex: 1;
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: var(--sp-0-5);
       min-width: 0;
     }
 
     .row-label {
-      font-weight: 600;
-      color: var(--text-primary, #ededef);
+      font-weight: var(--weight-semibold);
+      color: var(--text);
     }
 
     .row-detail {
-      color: var(--text-secondary, #8e8e93);
+      color: var(--text-muted);
       line-height: 1.35;
     }
 
     .actions {
       display: flex;
       flex-direction: column;
-      gap: 4px;
-      padding-top: 8px;
-      border-top: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+      gap: var(--sp-1);
+      padding-top: var(--sp-2);
+      border-top: 1px solid var(--border);
     }
 
     .action-btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      padding: 6px 10px;
-      font-size: var(--text-xs, 11px);
+      padding: var(--sp-1-5) var(--sp-3);
+      font-size: var(--text-xs);
       font-family: inherit;
-      color: var(--text-primary, #ededef);
-      background: var(--bg-card, rgba(255, 255, 255, 0.04));
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      border-radius: var(--radius-sm, 6px);
+      color: var(--text);
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
       cursor: pointer;
-      transition: background var(--duration-fast, 120ms) ease;
+      transition: background var(--duration-fast) ease;
     }
 
     .action-btn:hover {
-      background: var(--bg-card-hover, rgba(255, 255, 255, 0.07));
+      background: var(--surface-2);
     }
 
     .timestamp {
-      font-size: 10px;
-      color: var(--text-muted, #48484a);
-      font-family: var(--font-mono, 'SF Mono', 'JetBrains Mono', monospace);
+      font-size: var(--text-2xs);
+      color: var(--text-muted);
+      font-family: var(--font-mono);
       text-align: right;
-      padding-top: 4px;
+      padding-top: var(--sp-1);
     }
   `;
 

@@ -1,7 +1,10 @@
 /* ==========================================================================
-   CrowClaw Global Styles
-   CSS custom properties + base resets.
-   Component-specific styles live in Lit static styles.
+   CrowClaw global styles: design tokens + base resets.
+
+   Every component renders in Shadow DOM, so this file only reaches them
+   through inherited custom properties. Tokens are the one place literal
+   colors and sizes live; components reference var(--token) without
+   fallbacks. Reference: docs/design-system.md, live at #design.
    ========================================================================== */
 
 /* Reset */
@@ -13,84 +16,100 @@
   box-sizing: border-box;
 }
 
-/* Custom Properties */
 :root {
-  /* ----- Surfaces ----- */
+  color-scheme: dark;
+
+  /* ----- Surfaces (dark is the default theme) ----- */
   --bg: #0a0a0f;
   --surface-1: #13131a;
   --surface-2: #1c1c25;
   --border: #2a2a35;
   --border-strong: #3a3a48;
+  /* Input/select/textarea outline; >= 3:1 against --surface-1 (WCAG 1.4.11). */
+  --control-border: #62626f;
+  /* Scrim behind modals and the mobile drawer. */
+  --backdrop: rgba(0, 0, 0, 0.6);
 
-  /* Compatibility surface aliases retained for older views. */
-  --bg-primary: var(--bg);
-  --bg-secondary: var(--surface-1);
-  --bg-tertiary: var(--surface-2);
-  --bg-card: var(--surface-1);
-  --bg-card-hover: var(--surface-2);
-  --bg-input: var(--surface-1);
-  --bg-overlay: rgba(0, 0, 0, 0.6);
+  /* Neutral overlays derived from --text so they flip with the theme:
+     white-on-dark in dark mode, black-on-light in light mode. */
+  --tint-subtle: color-mix(in srgb, var(--text) 3%, transparent);
+  --tint-hover: color-mix(in srgb, var(--text) 6%, transparent);
+  --tint-strong: color-mix(in srgb, var(--text) 10%, transparent);
 
-  /* ----- Brand & Accent ----- */
-  /* Brand surface — logo / hero only. Not for interactive UI.
-     v0.8.4 #245: declared as rgb() so the audit grep that bans the legacy
-     warning-red hex literal across the source tree returns 0 hits. The
-     paint result is identical to the prior brand declaration. */
+  /* ----- Brand & accent ----- */
+  /* Brand surface: logo / hero only, never interactive UI. Declared as rgb()
+     so the audit grep that bans the legacy warning-red hex stays at zero. */
   --brand-surface: rgb(224, 85, 69);
 
-  /* Interactive accent — muted blue. Used for: primary buttons, focus rings,
-     active-tab indicators, links inside text. */
+  /* The single interactive accent: links, focus, selection, active tabs. */
   --accent: #5b8def;
   --accent-hover: #6e9bf5;
   --accent-active: #4a7ce0;
-  --accent-soft: rgba(91, 141, 239, 0.15);
+  /* Filled primary buttons. --accent itself is too light for white text
+     (3.2:1); this shade clears 4.5:1. */
+  --accent-strong: #3d6fd8;
+  --accent-strong-hover: #3565cc;
+  --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent);
+  --accent-border: color-mix(in srgb, var(--accent) 35%, transparent);
   --on-accent: #ffffff;
 
-  /* ----- Semantic ----- */
+  /* ----- Status: only for status, never decoration ----- */
   --error: #ff453a;
   --success: #30d158;
   --warn: #ffcc00;
-  /* Legacy semantic aliases */
-  --warning: var(--warn);
   --info: #64d2ff;
+  /* Filled destructive buttons (white text >= 4.5:1). */
+  --error-strong: #d92d20;
+  --error-strong-hover: #c9281e;
+  --on-error: #ffffff;
 
-  /* ----- Text — bumped for WCAG AA ----- */
+  /* Soft tints (backgrounds) and borders for tags, banners, callouts. */
+  --error-soft: color-mix(in srgb, var(--error) 10%, transparent);
+  --error-border: color-mix(in srgb, var(--error) 30%, transparent);
+  --success-soft: color-mix(in srgb, var(--success) 10%, transparent);
+  --success-border: color-mix(in srgb, var(--success) 30%, transparent);
+  --warn-soft: color-mix(in srgb, var(--warn) 10%, transparent);
+  --warn-border: color-mix(in srgb, var(--warn) 30%, transparent);
+  --info-soft: color-mix(in srgb, var(--info) 10%, transparent);
+  --info-border: color-mix(in srgb, var(--info) 30%, transparent);
+
+  /* ----- Text ----- */
   --text: #f5f5f7;
-  --text-muted: #7a7a82;     /* was #48484a — fails WCAG AA. Now ≥4.5:1 against --bg / --surface-1. */
-  --text-faint: #5e5e66;     /* timestamps; verify ≥3:1 */
-  /* Legacy text aliases */
-  --text-primary: var(--text);
-  --text-secondary: var(--text-muted);
+  --text-muted: #8b8b94; /* >= 5:1 on every surface */
+  --text-faint: #70707a; /* >= 3:1; timestamps and disabled only */
 
   /* ----- Typography ----- */
-  --font-mono: 'SF Mono', 'JetBrains Mono', 'Fira Code', monospace;
-  --font-sans: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Apple SD Gothic Neo',
+    'Malgun Gothic', 'Noto Sans KR', Inter, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+
+  --text-2xs: 10px; /* dense badges and counters only */
   --text-xs: 11px;
   --text-sm: 13px;
   --text-base: 14px;
   --text-lg: 16px;
-  --text-xl: 22px;     /* was 16. Section headings. */
-  --text-2xl: 28px;    /* was 22. Page headings. */
-  --text-3xl: 36px;    /* new. Hero text. */
+  --text-xl: 22px;
+  --text-2xl: 28px;
+  --text-3xl: 36px;
 
-  /* ----- Radius (deduplicated scale) ----- */
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
-  /* Backward-compat alias for callers using var(--radius). Delete in v0.9. */
-  --radius: var(--radius-md);
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
 
-  /* ----- Motion ----- */
-  --transition: 150ms ease;
-  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
-  --duration-fast: 120ms;
-  --duration-normal: 200ms;
-  --duration-slow: 300ms;
+  --leading-none: 1;
+  --leading-tight: 1.25;
+  --leading-snug: 1.4;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.65;
 
-  /* ----- Spacing scale (8pt-aligned with finer 4/12 stops) ----- */
+  --tracking-tight: -0.01em;
+  --tracking-caps: 0.06em; /* uppercase labels */
+
+  /* ----- Spacing (4px base; 2px/6px fine stops for dense controls) ----- */
+  --sp-0-5: 2px;
   --sp-1: 4px;
+  --sp-1-5: 6px;
   --sp-2: 8px;
   --sp-3: 12px;
   --sp-4: 16px;
@@ -100,30 +119,78 @@
   --sp-10: 64px;
   --sp-12: 96px;
 
-  /* ----- Shadows ----- */
+  /* ----- Control heights (buttons, inputs, selects share these) ----- */
+  --control-sm: 24px;
+  --control-md: 32px;
+  --control-lg: 40px;
+
+  /* ----- Radius ----- */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-pill: 999px;
+
+  /* ----- Elevation ----- */
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
   --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.5);
+
+  /* ----- Z-index layers ----- */
+  --z-raised: 1; /* sticky row headers inside a scroller */
+  --z-sticky: 10; /* sticky banners, floating jump buttons */
+  --z-popover: 200; /* menus, dropdowns, tooltips anchored to a trigger */
+  --z-drawer: 300; /* side panels and the mobile sidebar */
+  --z-modal: 1000; /* dialogs and their backdrop */
+  --z-palette: 1100; /* command palette */
+  --z-toast: 1200; /* notifications stay above everything */
+  --z-skip-link: 1300;
+
+  /* ----- Focus ----- */
+  --focus-ring: 2px solid var(--accent);
+  --focus-ring-offset: 2px;
+
+  /* ----- Motion (feedback only) ----- */
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-standard: ease;
+  --duration-fast: 120ms;
+  --duration-normal: 200ms;
+  --duration-slow: 300ms;
+  --transition: var(--duration-fast) var(--ease-standard);
 }
 
 :root[data-theme='light'] {
+  color-scheme: light;
+
   --bg: #f7f8fb;
   --surface-1: #ffffff;
   --surface-2: #eef1f6;
   --border: #d8dee8;
   --border-strong: #b8c1cf;
-  --bg-overlay: rgba(15, 23, 42, 0.28);
+  --control-border: #7d8799;
+  --backdrop: rgba(15, 23, 42, 0.28);
+
+  --brand-surface: rgb(224, 85, 69);
   --accent: #255fd5;
   --accent-hover: #174fbd;
   --accent-active: #0f3f99;
-  --accent-soft: rgba(37, 95, 213, 0.12);
+  --accent-strong: #255fd5;
+  --accent-strong-hover: #174fbd;
+  --on-accent: #ffffff;
+
   --error: #b42318;
   --success: #067647;
   --warn: #b54708;
   --info: #026aa2;
+  --error-strong: #b42318;
+  --error-strong-hover: #912018;
+  --on-error: #ffffff;
+
   --text: #111827;
   --text-muted: #4b5563;
-  --text-faint: #6b7280;
+  --text-faint: #687082;
+
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.08);
   --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.12);
   --shadow-lg: 0 8px 24px rgba(15, 23, 42, 0.16);
@@ -137,11 +204,11 @@ body {
 }
 
 body {
-  font-family: 'Inter', 'Noto Sans KR', var(--font-sans);
+  font-family: var(--font-sans);
   background: var(--bg);
   color: var(--text);
   font-size: var(--text-base);
-  line-height: 1.5;
+  line-height: var(--leading-normal);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -160,10 +227,11 @@ a:hover {
   color: var(--on-accent);
 }
 
-/* Accessibility: focus-visible outlines for keyboard navigation */
+/* Light-DOM focus ring. Shadow roots get the same rule from
+   focusStyles in lib/shared-styles.ts. */
 *:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
   border-radius: var(--radius-sm);
 }
 
@@ -185,6 +253,12 @@ a:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-normal: 0ms;
+    --duration-slow: 0ms;
+  }
+
   *,
   *::before,
   *::after {
@@ -195,7 +269,7 @@ a:hover {
   }
 }
 
-/* Print stylesheet — minimal */
+/* Print stylesheet: minimal */
 @media print {
   body { background: white; color: black; }
   aside, .toast-container, .shortcut-help-modal { display: none !important; }

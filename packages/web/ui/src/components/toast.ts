@@ -20,37 +20,37 @@ export class CrowClawToast extends LitElement {
   static styles = css`
     :host {
       position: fixed;
-      top: var(--sp-5, 20px);
-      right: var(--sp-5, 20px);
-      z-index: 2000;
+      top: var(--sp-5);
+      right: var(--sp-5);
+      z-index: var(--z-toast);
       display: flex;
       flex-direction: column;
-      gap: var(--sp-2, 8px);
+      gap: var(--sp-2);
       pointer-events: none;
     }
 
     .toast {
       display: flex;
       align-items: center;
-      gap: var(--sp-3, 12px);
+      gap: var(--sp-3);
       min-width: 260px;
       max-width: 380px;
-      padding: var(--sp-3, 12px) var(--sp-4, 16px);
-      background: var(--bg-secondary, #13131a);
-      border: 1px solid var(--border, #2a2a35);
-      border-radius: var(--radius-md, 8px);
-      box-shadow: var(--shadow-lg, 0 8px 24px rgba(0, 0, 0, 0.5));
-      font-size: var(--text-sm, 13px);
-      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif);
-      color: var(--text-primary, #ededef);
+      padding: var(--sp-3) var(--sp-4);
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-lg);
+      font-size: var(--text-sm);
+      font-family: var(--font-sans);
+      color: var(--text);
       pointer-events: auto;
       transform: translateX(0);
       opacity: 1;
-      animation: slideIn var(--duration-slow, 300ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1)) both;
+      animation: slideIn var(--duration-slow) var(--ease-spring) both;
     }
 
     .toast.dismissing {
-      animation: fadeOut var(--duration-normal, 200ms) ease-out forwards;
+      animation: fadeOut var(--duration-normal) ease-out forwards;
     }
 
     .indicator {
@@ -61,27 +61,27 @@ export class CrowClawToast extends LitElement {
     }
 
     .toast.success .indicator {
-      background: var(--success, #30d158);
-      box-shadow: 0 0 6px rgba(48, 209, 88, 0.4);
+      background: var(--success);
+      box-shadow: 0 0 6px var(--success-border);
     }
     .toast.success {
-      border-color: rgba(48, 209, 88, 0.2);
+      border-color: var(--success-border);
     }
 
     .toast.error .indicator {
-      background: var(--error, #ff453a);
-      box-shadow: 0 0 6px rgba(255, 69, 58, 0.4);
+      background: var(--error);
+      box-shadow: 0 0 6px var(--error-border);
     }
     .toast.error {
-      border-color: rgba(255, 69, 58, 0.2);
+      border-color: var(--error-border);
     }
 
     .toast.info .indicator {
-      background: var(--info, #64d2ff);
-      box-shadow: 0 0 6px rgba(100, 210, 255, 0.4);
+      background: var(--info);
+      box-shadow: 0 0 6px var(--info-border);
     }
     .toast.info {
-      border-color: rgba(100, 210, 255, 0.2);
+      border-color: var(--info-border);
     }
 
     .message {
@@ -97,17 +97,17 @@ export class CrowClawToast extends LitElement {
       height: 20px;
       border: none;
       background: transparent;
-      color: var(--text-muted, #48484a);
-      font-size: 14px;
+      color: var(--text-muted);
+      font-size: var(--text-base);
       cursor: pointer;
-      border-radius: var(--radius-sm, 6px);
+      border-radius: var(--radius-sm);
       flex-shrink: 0;
-      transition: color var(--duration-fast, 120ms) ease;
+      transition: color var(--duration-fast) ease;
       line-height: 1;
     }
 
     .dismiss-btn:hover {
-      color: var(--text-secondary, #8e8e93);
+      color: var(--text-muted);
     }
 
     @keyframes slideIn {

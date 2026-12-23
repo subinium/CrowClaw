@@ -22,14 +22,14 @@ export class CrowClawModal extends LitElement {
     .overlay {
       position: fixed;
       inset: 0;
-      z-index: 1000;
+      z-index: var(--z-modal);
       display: flex;
       align-items: center;
       justify-content: center;
-      background: var(--bg-overlay, rgba(0, 0, 0, 0.6));
+      background: var(--backdrop);
       opacity: 0;
       pointer-events: none;
-      transition: opacity var(--duration-normal, 200ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      transition: opacity var(--duration-normal) var(--ease-spring);
     }
 
     .overlay.open {
@@ -39,18 +39,18 @@ export class CrowClawModal extends LitElement {
 
     .box {
       width: 90%;
-      background: var(--bg-secondary, #13131a);
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      border-radius: var(--radius-lg, 12px);
-      box-shadow: var(--shadow-lg, 0 8px 24px rgba(0, 0, 0, 0.5));
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-lg);
       display: flex;
       flex-direction: column;
       max-height: 85vh;
       transform: translateY(12px);
       opacity: 0;
       transition:
-        transform var(--duration-slow, 300ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1)),
-        opacity var(--duration-normal, 200ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+        transform var(--duration-slow) var(--ease-spring),
+        opacity var(--duration-normal) var(--ease-spring);
     }
 
     .overlay.open .box {
@@ -62,15 +62,15 @@ export class CrowClawModal extends LitElement {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: var(--sp-5, 20px) var(--sp-6, 24px);
-      border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+      padding: var(--sp-5) var(--sp-6);
+      border-bottom: 1px solid var(--border);
       flex-shrink: 0;
     }
 
     .header-title {
-      font-size: var(--text-lg, 16px);
-      font-weight: 600;
-      color: var(--text-primary, #ededef);
+      font-size: var(--text-lg);
+      font-weight: var(--weight-semibold);
+      color: var(--text);
       line-height: 1.2;
     }
 
@@ -82,28 +82,28 @@ export class CrowClawModal extends LitElement {
       height: 28px;
       border: none;
       background: transparent;
-      color: var(--text-secondary, #8e8e93);
-      font-size: 18px;
+      color: var(--text-muted);
+      font-size: var(--text-lg);
       cursor: pointer;
-      border-radius: var(--radius-sm, 6px);
-      transition: all var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      border-radius: var(--radius-sm);
+      transition: all var(--duration-fast) var(--ease-spring);
       line-height: 1;
     }
 
     .close-btn:hover {
-      color: var(--text-primary, #ededef);
-      background: var(--surface-1, rgba(255, 255, 255, 0.03));
+      color: var(--text);
+      background: var(--surface-1);
     }
 
     .body {
       flex: 1;
       overflow-y: auto;
-      padding: var(--sp-6, 24px);
+      padding: var(--sp-6);
     }
 
     .footer {
-      border-top: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      padding: var(--sp-4, 16px) var(--sp-6, 24px);
+      border-top: 1px solid var(--border);
+      padding: var(--sp-4) var(--sp-6);
       flex-shrink: 0;
     }
 
@@ -119,11 +119,11 @@ export class CrowClawModal extends LitElement {
       background: transparent;
     }
     .body::-webkit-scrollbar-thumb {
-      background: rgba(255, 255, 255, 0.08);
-      border-radius: var(--radius-sm, 6px);
+      background: var(--tint-strong);
+      border-radius: var(--radius-sm);
     }
     .body::-webkit-scrollbar-thumb:hover {
-      background: rgba(255, 255, 255, 0.14);
+      background: var(--tint-strong);
     }
   `;
 

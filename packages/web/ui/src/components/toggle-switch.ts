@@ -7,7 +7,7 @@ export class CrowClawToggle extends LitElement {
     :host {
       display: inline-flex;
       align-items: center;
-      gap: var(--sp-2, 8px);
+      gap: var(--sp-2);
     }
 
     :host([disabled]) {
@@ -20,14 +20,14 @@ export class CrowClawToggle extends LitElement {
       width: 36px;
       height: 20px;
       border-radius: 10px;
-      background: var(--text-muted, #48484a);
+      background: var(--text-muted);
       cursor: pointer;
-      transition: background var(--duration-normal, 200ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      transition: background var(--duration-normal) var(--ease-spring);
       flex-shrink: 0;
     }
 
     .track[aria-checked='true'] {
-      background: var(--accent, #5b8def);
+      background: var(--accent);
     }
 
     .thumb {
@@ -37,9 +37,9 @@ export class CrowClawToggle extends LitElement {
       width: 16px;
       height: 16px;
       border-radius: 50%;
-      background: #fff;
-      transition: transform var(--duration-normal, 200ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+      background: var(--on-accent);
+      transition: transform var(--duration-normal) var(--ease-spring);
+      box-shadow: var(--shadow-sm);
     }
 
     .track[aria-checked='true'] .thumb {
@@ -47,9 +47,9 @@ export class CrowClawToggle extends LitElement {
     }
 
     .label {
-      font-size: var(--text-sm, 13px);
-      color: var(--text-primary, #ededef);
-      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif);
+      font-size: var(--text-sm);
+      color: var(--text);
+      font-family: var(--font-sans);
       user-select: none;
       cursor: pointer;
     }

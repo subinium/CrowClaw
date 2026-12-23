@@ -21,11 +21,11 @@ export class CrowClawSidebar extends LitElement {
       display: flex;
       flex-direction: column;
       width: 220px;
-      background: var(--bg-secondary, #13131a);
-      border-right: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+      background: var(--surface-1);
+      border-right: 1px solid var(--border);
       flex-shrink: 0;
       height: 100%;
-      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif);
+      font-family: var(--font-sans);
       user-select: none;
     }
 
@@ -33,12 +33,12 @@ export class CrowClawSidebar extends LitElement {
     .logo {
       display: flex;
       align-items: center;
-      gap: 10px;
-      padding: 20px 16px 16px;
-      font-weight: 700;
-      font-size: 15px;
+      gap: var(--sp-2);
+      padding: var(--sp-4);
+      font-weight: var(--weight-bold);
+      font-size: var(--text-lg);
       letter-spacing: -0.02em;
-      color: var(--text-primary, #ededef);
+      color: var(--text);
     }
 
     .logo svg {
@@ -46,43 +46,45 @@ export class CrowClawSidebar extends LitElement {
       height: 28px;
       flex-shrink: 0;
     }
+    .logo-bg { fill: var(--accent); }
+    .logo-fg { fill: var(--on-accent); }
 
     /* ---- Navigation ---- */
     .nav {
       flex: 1;
-      padding: 0 8px;
+      padding: 0 var(--sp-2);
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: var(--sp-0-5);
     }
 
     .nav-item {
       display: flex;
       align-items: center;
-      gap: 10px;
-      padding: 9px 12px;
-      font-size: var(--text-sm, 13px);
-      color: var(--text-secondary, #8e8e93);
+      gap: var(--sp-2);
+      padding: var(--sp-2) var(--sp-3);
+      font-size: var(--text-sm);
+      color: var(--text-muted);
       cursor: pointer;
-      transition: all var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
-      border-radius: var(--radius-sm, 6px);
+      transition: all var(--duration-fast) var(--ease-spring);
+      border-radius: var(--radius-sm);
       border-left: 3px solid transparent;
       position: relative;
     }
 
     .nav-item:hover {
-      color: var(--text-primary, #ededef);
-      background: var(--bg-card, rgba(255, 255, 255, 0.04));
+      color: var(--text);
+      background: var(--surface-1);
     }
 
     .nav-item.active {
-      color: var(--text-primary, #ededef);
-      background: var(--accent-soft, rgba(224, 85, 69, 0.15));
-      border-left-color: var(--accent, #5b8def);
+      color: var(--text);
+      background: var(--accent-soft);
+      border-left-color: var(--accent);
     }
 
     .nav-item.active:hover {
-      background: var(--accent-soft, rgba(224, 85, 69, 0.15));
+      background: var(--accent-soft);
     }
 
     .nav-item svg {
@@ -102,58 +104,58 @@ export class CrowClawSidebar extends LitElement {
       justify-content: center;
       min-width: 18px;
       height: 18px;
-      padding: 0 5px;
+      padding: 0 var(--sp-1-5);
       border-radius: 9px;
-      font-size: 10px;
-      font-weight: 600;
-      font-family: var(--font-mono, 'SF Mono', 'JetBrains Mono', monospace);
-      background: var(--bg-card-hover, rgba(255, 255, 255, 0.07));
-      color: var(--text-secondary, #8e8e93);
+      font-size: var(--text-2xs);
+      font-weight: var(--weight-semibold);
+      font-family: var(--font-mono);
+      background: var(--surface-2);
+      color: var(--text-muted);
       line-height: 1;
     }
 
     .nav-item.active .badge {
-      background: rgba(224, 85, 69, 0.25);
-      color: var(--accent-hover, #ff6b5b);
+      background: var(--accent-border);
+      color: var(--accent-hover);
     }
 
     /* ---- Footer ---- */
     .footer {
-      padding: var(--sp-3, 12px) var(--sp-4, 16px);
-      border-top: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      font-size: var(--text-xs, 11px);
-      color: var(--text-muted, #48484a);
+      padding: var(--sp-3) var(--sp-4);
+      border-top: 1px solid var(--border);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: var(--sp-1);
     }
 
     .footer-row {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: var(--sp-1-5);
     }
 
     .led {
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: var(--text-muted, #48484a);
+      background: var(--text-muted);
       flex-shrink: 0;
     }
 
     .led.ok {
-      background: var(--success, #30d158);
+      background: var(--success);
     }
 
     .led.er {
-      background: var(--error, #ff453a);
+      background: var(--error);
     }
 
     .footer-meta {
-      font-family: var(--font-mono, 'SF Mono', 'JetBrains Mono', monospace);
-      color: var(--text-muted, #48484a);
-      font-size: 10px;
+      font-family: var(--font-mono);
+      color: var(--text-muted);
+      font-size: var(--text-2xs);
       letter-spacing: 0.2px;
     }
   `;
@@ -298,10 +300,10 @@ export class CrowClawSidebar extends LitElement {
 
   private get _logoIcon() {
     return html`<svg viewBox="0 0 28 28" fill="none">
-      <rect width="28" height="28" rx="6" fill="var(--accent, #5b8def)" />
+      <rect class="logo-bg" width="28" height="28" rx="6" />
       <path
         d="M8 10.5C8 9.67 8.67 9 9.5 9h9c.83 0 1.5.67 1.5 1.5v5c0 .83-.67 1.5-1.5 1.5H16l-3 2.5V17H9.5C8.67 17 8 16.33 8 15.5v-5z"
-        fill="#fff"
+        class="logo-fg"
       />
     </svg>`;
   }

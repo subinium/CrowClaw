@@ -73,7 +73,7 @@ export class CrowClawCheckpointPanel extends LitElement {
   static styles = css`
     :host {
       display: block;
-      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif);
+      font-family: var(--font-sans);
     }
 
     .panel {
@@ -82,14 +82,14 @@ export class CrowClawCheckpointPanel extends LitElement {
       right: 0;
       bottom: 0;
       width: 320px;
-      background: var(--bg-secondary, #13131a);
-      border-left: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      box-shadow: var(--shadow-lg, 0 8px 24px rgba(0, 0, 0, 0.5));
+      background: var(--surface-1);
+      border-left: 1px solid var(--border);
+      box-shadow: var(--shadow-lg);
       display: flex;
       flex-direction: column;
       transform: translateX(100%);
-      transition: transform var(--duration-normal, 200ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
-      z-index: 50;
+      transition: transform var(--duration-normal) var(--ease-spring);
+      z-index: var(--z-drawer);
     }
 
     :host([open]) .panel {
@@ -100,22 +100,22 @@ export class CrowClawCheckpointPanel extends LitElement {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: var(--sp-3, 12px) var(--sp-4, 16px);
-      border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+      padding: var(--sp-3) var(--sp-4);
+      border-bottom: 1px solid var(--border);
       flex-shrink: 0;
     }
 
     .header-title {
-      font-size: var(--text-sm, 13px);
-      font-weight: 600;
-      color: var(--text-primary, #ededef);
+      font-size: var(--text-sm);
+      font-weight: var(--weight-semibold);
+      color: var(--text);
     }
 
     .header-count {
-      font-size: var(--text-xs, 11px);
-      color: var(--text-muted, #48484a);
-      font-family: var(--font-mono, 'SF Mono', monospace);
-      margin-left: var(--sp-2, 8px);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      margin-left: var(--sp-2);
     }
 
     .close-btn {
@@ -123,55 +123,55 @@ export class CrowClawCheckpointPanel extends LitElement {
       height: 24px;
       border: none;
       background: transparent;
-      color: var(--text-secondary, #8e8e93);
-      font-size: 16px;
+      color: var(--text-muted);
+      font-size: var(--text-lg);
       cursor: pointer;
-      border-radius: var(--radius-sm, 6px);
+      border-radius: var(--radius-sm);
       line-height: 1;
     }
 
     .close-btn:hover {
-      color: var(--text-primary, #ededef);
-      background: var(--surface-1, rgba(255, 255, 255, 0.03));
+      color: var(--text);
+      background: var(--surface-1);
     }
 
     .save-row {
       display: flex;
-      gap: var(--sp-2, 8px);
-      padding: var(--sp-3, 12px) var(--sp-4, 16px);
-      border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+      gap: var(--sp-2);
+      padding: var(--sp-3) var(--sp-4);
+      border-bottom: 1px solid var(--border);
       flex-shrink: 0;
     }
 
     .save-row input {
       flex: 1;
-      padding: 6px 10px;
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      background: var(--bg-input, rgba(255, 255, 255, 0.04));
-      color: var(--text-primary, #ededef);
-      font-size: var(--text-xs, 11px);
+      padding: var(--sp-1-5) var(--sp-3);
+      border: 1px solid var(--border);
+      background: var(--surface-1);
+      color: var(--text);
+      font-size: var(--text-xs);
       font-family: inherit;
       outline: none;
-      border-radius: var(--radius-sm, 6px);
+      border-radius: var(--radius-sm);
     }
 
-    .save-row input:focus { border-color: var(--accent, #5b8def); }
-    .save-row input::placeholder { color: var(--text-muted, #48484a); }
+    .save-row input:focus { border-color: var(--accent); }
+    .save-row input::placeholder { color: var(--text-muted); }
 
     .save-btn {
-      padding: 6px 12px;
-      border: 1px solid var(--accent, #5b8def);
-      background: var(--accent-soft, rgba(224, 85, 69, 0.15));
-      color: var(--accent-hover, #ff6b5b);
-      font-size: var(--text-xs, 11px);
-      font-weight: 600;
+      padding: var(--sp-1-5) var(--sp-3);
+      border: 1px solid var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent-hover);
+      font-size: var(--text-xs);
+      font-weight: var(--weight-semibold);
       font-family: inherit;
       cursor: pointer;
-      border-radius: var(--radius-sm, 6px);
+      border-radius: var(--radius-sm);
     }
 
     .save-btn:hover:not(:disabled) {
-      background: rgba(224, 85, 69, 0.25);
+      background: var(--accent-border);
     }
 
     .save-btn:disabled {
@@ -182,36 +182,36 @@ export class CrowClawCheckpointPanel extends LitElement {
     .list {
       flex: 1;
       overflow-y: auto;
-      padding: var(--sp-2, 8px);
+      padding: var(--sp-2);
     }
 
     .list-empty {
-      padding: var(--sp-6, 24px) var(--sp-4, 16px);
+      padding: var(--sp-6) var(--sp-4);
       text-align: center;
-      font-size: var(--text-xs, 11px);
-      color: var(--text-muted, #48484a);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
     }
 
     .cp-row {
-      padding: var(--sp-2, 8px) var(--sp-3, 12px);
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      background: var(--surface-1, rgba(255, 255, 255, 0.03));
-      border-radius: var(--radius-sm, 6px);
-      margin-bottom: var(--sp-2, 8px);
+      padding: var(--sp-2) var(--sp-3);
+      border: 1px solid var(--border);
+      background: var(--surface-1);
+      border-radius: var(--radius-sm);
+      margin-bottom: var(--sp-2);
     }
 
     .cp-top {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 4px;
+      margin-bottom: var(--sp-1);
     }
 
     .cp-label {
-      font-size: var(--text-xs, 11px);
-      font-weight: 600;
-      color: var(--text-primary, #ededef);
-      font-family: var(--font-mono, 'SF Mono', monospace);
+      font-size: var(--text-xs);
+      font-weight: var(--weight-semibold);
+      color: var(--text);
+      font-family: var(--font-mono);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -221,55 +221,55 @@ export class CrowClawCheckpointPanel extends LitElement {
 
     .cp-trigger {
       flex-shrink: 0;
-      padding: 1px 6px;
-      font-size: 9px;
-      font-weight: 600;
-      font-family: var(--font-mono, 'SF Mono', monospace);
-      color: var(--text-secondary, #8e8e93);
-      background: var(--bg-card, rgba(255, 255, 255, 0.04));
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+      padding: 1px var(--sp-1-5);
+      font-size: var(--text-2xs);
+      font-weight: var(--weight-semibold);
+      font-family: var(--font-mono);
+      color: var(--text-muted);
+      background: var(--surface-1);
+      border: 1px solid var(--border);
       border-radius: 8px;
       text-transform: uppercase;
       letter-spacing: 0.4px;
-      margin-left: var(--sp-1, 4px);
+      margin-left: var(--sp-1);
     }
 
     .cp-meta {
-      font-size: 10px;
-      color: var(--text-muted, #48484a);
-      font-family: var(--font-mono, 'SF Mono', monospace);
-      margin-bottom: var(--sp-2, 8px);
+      font-size: var(--text-2xs);
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      margin-bottom: var(--sp-2);
     }
 
     .cp-actions {
       display: flex;
-      gap: 4px;
+      gap: var(--sp-1);
     }
 
     .cp-actions button {
       flex: 1;
-      padding: 3px 6px;
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+      padding: var(--sp-0-5) var(--sp-1-5);
+      border: 1px solid var(--border);
       background: transparent;
-      color: var(--text-secondary, #8e8e93);
-      font-size: 10px;
-      font-weight: 500;
+      color: var(--text-muted);
+      font-size: var(--text-2xs);
+      font-weight: var(--weight-medium);
       font-family: inherit;
       cursor: pointer;
-      border-radius: var(--radius-sm, 6px);
-      transition: all var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      border-radius: var(--radius-sm);
+      transition: all var(--duration-fast) var(--ease-spring);
     }
 
     .cp-actions button:hover:not(:disabled) {
-      background: var(--bg-card-hover, rgba(255, 255, 255, 0.07));
-      color: var(--text-primary, #ededef);
-      border-color: rgba(255, 255, 255, 0.15);
+      background: var(--surface-2);
+      color: var(--text);
+      border-color: var(--border-strong);
     }
 
     .cp-actions button.confirm-restore {
-      background: rgba(255, 214, 10, 0.12);
-      border-color: rgba(255, 214, 10, 0.3);
-      color: var(--warning, #ffd60a);
+      background: var(--warn-soft);
+      border-color: var(--warn-border);
+      color: var(--warn);
     }
 
     .cp-actions button:disabled {

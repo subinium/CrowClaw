@@ -276,13 +276,13 @@ export class ConnectView extends LitElement {
       .status-row:last-child { border-bottom: none; }
 
       .status-row .label {
-        font-weight: 500;
-        color: var(--text-primary);
+        font-weight: var(--weight-medium);
+        color: var(--text);
         min-width: 100px;
       }
 
       .status-row .detail {
-        color: var(--text-secondary);
+        color: var(--text-muted);
         font-family: var(--font-mono);
         font-size: var(--text-xs);
       }
@@ -311,8 +311,8 @@ export class ConnectView extends LitElement {
       }
 
       .provider-card:hover {
-        border-color: rgba(255, 255, 255, 0.14);
-        background: var(--bg-card-hover);
+        border-color: var(--border-strong);
+        background: var(--surface-2);
       }
 
       .provider-hdr {
@@ -324,8 +324,8 @@ export class ConnectView extends LitElement {
 
       .provider-name {
         font-size: var(--text-sm);
-        font-weight: 600;
-        color: var(--text-primary);
+        font-weight: var(--weight-semibold);
+        color: var(--text);
       }
 
       .provider-url {
@@ -379,16 +379,16 @@ export class ConnectView extends LitElement {
       }
 
       .mcp-item:hover {
-        border-color: rgba(255, 255, 255, 0.14);
-        background: var(--bg-card-hover);
+        border-color: var(--border-strong);
+        background: var(--surface-2);
       }
 
       .mcp-info { flex: 1; min-width: 0; }
 
       .mcp-name {
         font-size: var(--text-sm);
-        font-weight: 500;
-        color: var(--text-primary);
+        font-weight: var(--weight-medium);
+        color: var(--text);
       }
 
       .mcp-cmd {
@@ -402,8 +402,8 @@ export class ConnectView extends LitElement {
 
       .mcp-desc {
         font-size: var(--text-xs);
-        color: var(--text-secondary);
-        margin-top: 2px;
+        color: var(--text-muted);
+        margin-top: var(--sp-0-5);
       }
 
       /* Add MCP server form */
@@ -417,8 +417,8 @@ export class ConnectView extends LitElement {
 
       .add-form-title {
         font-size: var(--text-sm);
-        font-weight: 600;
-        color: var(--text-primary);
+        font-weight: var(--weight-semibold);
+        color: var(--text);
         margin-bottom: var(--sp-3);
       }
 
@@ -463,8 +463,8 @@ export class ConnectView extends LitElement {
       }
 
       .platform-card:hover {
-        border-color: rgba(255, 255, 255, 0.14);
-        background: var(--bg-card-hover);
+        border-color: var(--border-strong);
+        background: var(--surface-2);
       }
 
       .platform-info {
@@ -475,8 +475,8 @@ export class ConnectView extends LitElement {
 
       .platform-name {
         font-size: var(--text-sm);
-        font-weight: 500;
-        color: var(--text-primary);
+        font-weight: var(--weight-medium);
+        color: var(--text);
       }
 
       /* Tool browser */
@@ -486,7 +486,7 @@ export class ConnectView extends LitElement {
 
       .tool-ns-label {
         font-size: var(--text-xs);
-        font-weight: 600;
+        font-weight: var(--weight-semibold);
         text-transform: uppercase;
         letter-spacing: 1px;
         color: var(--text-muted);
@@ -510,19 +510,19 @@ export class ConnectView extends LitElement {
         transition: background var(--duration-fast);
       }
 
-      .tool-item:hover { background: var(--bg-card-hover); }
+      .tool-item:hover { background: var(--surface-2); }
 
       .tool-name {
         font-size: var(--text-sm);
-        font-weight: 500;
-        color: var(--text-primary);
+        font-weight: var(--weight-medium);
+        color: var(--text);
         font-family: var(--font-mono);
         white-space: nowrap;
       }
 
       .tool-desc {
         font-size: var(--text-xs);
-        color: var(--text-secondary);
+        color: var(--text-muted);
         flex: 1;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -537,16 +537,16 @@ export class ConnectView extends LitElement {
       }
 
       .tool-runtime {
-        font-size: 9px;
+        font-size: var(--text-2xs);
         font-family: var(--font-mono);
         color: var(--text-muted);
       }
 
       .danger-badge {
         display: inline-block;
-        padding: 1px 6px;
-        font-size: 9px;
-        font-weight: 600;
+        padding: 1px var(--sp-1-5);
+        font-size: var(--text-2xs);
+        font-weight: var(--weight-semibold);
         letter-spacing: 0.3px;
         border-radius: var(--radius-sm);
         text-transform: uppercase;
@@ -554,20 +554,20 @@ export class ConnectView extends LitElement {
 
       .danger-badge.safe {
         color: var(--success);
-        background: rgba(48, 209, 88, 0.08);
-        border: 1px solid rgba(48, 209, 88, 0.2);
+        background: var(--success-soft);
+        border: 1px solid var(--success-border);
       }
 
       .danger-badge.moderate {
-        color: var(--warning);
-        background: rgba(255, 214, 10, 0.08);
-        border: 1px solid rgba(255, 214, 10, 0.2);
+        color: var(--warn);
+        background: var(--warn-soft);
+        border: 1px solid var(--warn-border);
       }
 
       .danger-badge.dangerous {
         color: var(--error);
-        background: rgba(255, 69, 58, 0.08);
-        border: 1px solid rgba(255, 69, 58, 0.2);
+        background: var(--error-soft);
+        border: 1px solid var(--error-border);
       }
 
       /* Platform card layout */
@@ -580,7 +580,7 @@ export class ConnectView extends LitElement {
 
       .platform-card-body {
         font-size: var(--text-xs);
-        color: var(--text-secondary);
+        color: var(--text-muted);
       }
 
       .platform-probe-info {
@@ -630,8 +630,8 @@ export class ConnectView extends LitElement {
 
       .policy-row label {
         font-size: var(--text-xs);
-        font-weight: 500;
-        color: var(--text-secondary);
+        font-weight: var(--weight-medium);
+        color: var(--text-muted);
         min-width: 100px;
       }
 
@@ -639,7 +639,7 @@ export class ConnectView extends LitElement {
         flex: 1;
         background: var(--surface-1);
         border: 1px solid var(--border);
-        color: var(--text-primary);
+        color: var(--text);
         font-size: var(--text-xs);
         font-family: inherit;
         padding: var(--sp-1) var(--sp-2);
@@ -658,12 +658,12 @@ export class ConnectView extends LitElement {
         justify-content: center;
         min-width: 18px;
         height: 18px;
-        padding: 0 5px;
-        font-size: 10px;
-        font-weight: 600;
-        border-radius: 9px;
-        background: var(--accent);
-        color: #fff;
+        padding: 0 var(--sp-1-5);
+        font-size: var(--text-2xs);
+        font-weight: var(--weight-semibold);
+        border-radius: var(--radius-pill);
+        background: var(--accent-strong);
+        color: var(--on-accent);
       }
 
       .badge.muted {
@@ -691,7 +691,7 @@ export class ConnectView extends LitElement {
 
       .pairing-code {
         font-family: var(--font-mono);
-        font-weight: 600;
+        font-weight: var(--weight-semibold);
         color: var(--accent);
         letter-spacing: 1px;
       }
@@ -703,8 +703,8 @@ export class ConnectView extends LitElement {
       }
 
       .pairing-expires {
-        color: var(--warning);
-        font-size: 10px;
+        color: var(--warn);
+        font-size: var(--text-2xs);
       }
 
       /* Channel list */
@@ -724,8 +724,8 @@ export class ConnectView extends LitElement {
       }
 
       .channel-card:hover {
-        border-color: rgba(255, 255, 255, 0.14);
-        background: var(--bg-card-hover);
+        border-color: var(--border-strong);
+        background: var(--surface-2);
       }
 
       .channel-card-header {
@@ -736,21 +736,21 @@ export class ConnectView extends LitElement {
       }
 
       .channel-platform {
-        font-size: 9px;
-        font-weight: 600;
+        font-size: var(--text-2xs);
+        font-weight: var(--weight-semibold);
         text-transform: uppercase;
         letter-spacing: 0.5px;
-        padding: 1px 6px;
+        padding: 1px var(--sp-1-5);
         border-radius: var(--radius-sm);
         background: var(--surface-1);
         border: 1px solid var(--border);
-        color: var(--text-secondary);
+        color: var(--text-muted);
       }
 
       .channel-id {
         font-size: var(--text-xs);
         font-family: var(--font-mono);
-        color: var(--text-primary);
+        color: var(--text);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -791,8 +791,8 @@ export class ConnectView extends LitElement {
 
       .remote-row .label {
         font-size: var(--text-xs);
-        font-weight: 500;
-        color: var(--text-secondary);
+        font-weight: var(--weight-medium);
+        color: var(--text-muted);
         min-width: 120px;
         flex-shrink: 0;
       }
@@ -801,7 +801,7 @@ export class ConnectView extends LitElement {
         flex: 1;
         font-size: var(--text-xs);
         font-family: var(--font-mono);
-        color: var(--text-primary);
+        color: var(--text);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -838,7 +838,7 @@ export class ConnectView extends LitElement {
       }
 
       .webhook-info .webhook-url {
-        color: var(--text-primary);
+        color: var(--text);
         word-break: break-all;
       }
 
@@ -859,7 +859,7 @@ export class ConnectView extends LitElement {
 
       .confirm-msg {
         font-size: var(--text-xs);
-        color: var(--warning);
+        color: var(--warn);
         margin-top: var(--sp-1);
       }
 
@@ -3231,7 +3231,7 @@ export class ConnectView extends LitElement {
       <div class="platform-expand-panel">
         <div class="sub-card" style="margin-bottom:var(--sp-3)">
           <div class="sec-h" style="margin-top:0">Setup Wizard</div>
-          <ol style="margin-left:var(--sp-4);color:var(--text-secondary);font-size:var(--text-xs);line-height:1.7">
+          <ol style="margin-left:var(--sp-4);color:var(--text-muted);font-size:var(--text-xs);line-height:1.7">
             <li>Open the ${platform.name} developer portal and create a bot/app.</li>
             <li>Paste the bot token or webhook URL below, then save.</li>
             <li>Use Probe to validate the credentials server-side.</li>

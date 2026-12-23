@@ -38,20 +38,20 @@ export const cardStyles = css`
 export const tagStyles = css`
   .tag {
     display: inline-block;
-    padding: 2px var(--sp-1);
+    padding: var(--sp-0-5) var(--sp-1);
     background: var(--surface-1);
     border: 1px solid var(--border);
-    font-size: 9px;
-    font-weight: 500;
+    font-size: var(--text-2xs);
+    font-weight: var(--weight-medium);
     font-family: var(--font-mono);
     color: var(--text-muted);
     letter-spacing: 0.2px;
     border-radius: var(--radius-sm);
   }
-  .tag.ok { color: var(--success); background: rgba(48,209,88,.08); border-color: rgba(48,209,88,.2); }
-  .tag.er { color: var(--error); background: rgba(255,69,58,.08); border-color: rgba(255,69,58,.2); }
-  .tag.wn { color: var(--warn); background: rgba(255,204,0,.08); border-color: rgba(255,204,0,.2); }
-  .tag.ac { color: var(--accent); background: var(--accent-soft); border-color: rgba(91,141,239,.2); }
+  .tag.ok { color: var(--success); background: var(--success-soft); border-color: var(--success-border); }
+  .tag.er { color: var(--error); background: var(--error-soft); border-color: var(--error-border); }
+  .tag.wn { color: var(--warn); background: var(--warn-soft); border-color: var(--warn-border); }
+  .tag.ac { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-border); }
 `;
 
 /** Form layout helpers (form-input itself is now <crowclaw-input>). */
@@ -62,7 +62,7 @@ export const formStyles = css`
   .form-label {
     display: block;
     font-size: var(--text-xs);
-    font-weight: 600;
+    font-weight: var(--weight-semibold);
     color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.8px;
@@ -88,7 +88,7 @@ export const emptyStyles = css`
   }
   .empty-title {
     font-size: var(--text-base);
-    font-weight: 600;
+    font-weight: var(--weight-semibold);
     color: var(--text);
   }
   .empty-subtitle {
@@ -113,7 +113,7 @@ export const sectionStyles = css`
   }
   .section-header {
     font-size: var(--text-xl);
-    font-weight: 600;
+    font-weight: var(--weight-semibold);
     color: var(--text);
     padding: var(--sp-4) 0 var(--sp-3);
     border-bottom: 1px solid var(--border);
@@ -121,7 +121,7 @@ export const sectionStyles = css`
   }
   .sec-h {
     font-size: var(--text-xs);
-    font-weight: 600;
+    font-weight: var(--weight-semibold);
     text-transform: uppercase;
     letter-spacing: 1.2px;
     color: var(--text-muted);
@@ -140,7 +140,7 @@ export const tabStyles = css`
   .tab {
     padding: var(--sp-2) var(--sp-4);
     font-size: var(--text-xs);
-    font-weight: 500;
+    font-weight: var(--weight-medium);
     color: var(--text-muted);
     cursor: pointer;
     border-bottom: 2px solid transparent;
@@ -166,7 +166,7 @@ export const kvStyles = css`
     border-bottom: 1px solid var(--border);
   }
   .kv:last-child { border-bottom: none; }
-  .kv-k { color: var(--text-muted); font-weight: 500; }
+  .kv-k { color: var(--text-muted); font-weight: var(--weight-medium); }
   .kv-v { color: var(--text); font-family: var(--font-mono); font-size: var(--text-xs); }
 `;
 
@@ -179,7 +179,7 @@ export const searchStyles = css`
     background: var(--surface-1);
     color: var(--text);
     font-size: var(--text-sm);
-    font-family: 'Inter', 'Noto Sans KR', var(--font-sans);
+    font-family: var(--font-sans);
     outline: none;
     margin-bottom: var(--sp-4);
     border-radius: var(--radius-sm);

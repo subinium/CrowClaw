@@ -56,54 +56,54 @@ export class CrowClawCodeExecuteTrace extends LitElement {
   static styles = css`
     :host {
       display: block;
-      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif);
+      font-family: var(--font-sans);
     }
 
     .trace {
-      background: var(--surface-1, var(--bg-card, rgba(255, 255, 255, 0.04)));
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      border-radius: var(--radius-md, 8px);
-      transition: border-color var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      transition: border-color var(--duration-fast) var(--ease-spring);
       overflow: hidden;
     }
 
     .trace.error {
-      border-color: var(--error, #ff453a);
-      box-shadow: inset 2px 0 0 0 var(--error, #ff453a);
+      border-color: var(--error);
+      box-shadow: inset 2px 0 0 0 var(--error);
     }
 
     .trace.running {
-      border-color: rgba(224, 85, 69, 0.25);
+      border-color: var(--accent-border);
     }
 
     .header {
       display: flex;
       align-items: center;
-      gap: var(--sp-2, 8px);
-      padding: var(--sp-2, 8px) var(--sp-3, 12px);
+      gap: var(--sp-2);
+      padding: var(--sp-2) var(--sp-3);
       cursor: pointer;
       user-select: none;
     }
 
     .header:hover {
-      background: var(--bg-card-hover, rgba(255, 255, 255, 0.07));
+      background: var(--surface-2);
     }
 
     .chevron {
       width: 12px;
       height: 12px;
-      color: var(--text-muted, #48484a);
-      transition: transform var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      color: var(--text-muted);
+      transition: transform var(--duration-fast) var(--ease-spring);
       flex-shrink: 0;
     }
 
     .chevron.open { transform: rotate(90deg); }
 
     .label {
-      font-family: var(--font-mono, 'SF Mono', 'JetBrains Mono', monospace);
-      font-size: var(--text-sm, 13px);
-      font-weight: 500;
-      color: var(--text-primary, #ededef);
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      font-weight: var(--weight-medium);
+      color: var(--text);
       flex: 1;
       min-width: 0;
       overflow: hidden;
@@ -112,9 +112,9 @@ export class CrowClawCodeExecuteTrace extends LitElement {
     }
 
     .summary {
-      font-family: var(--font-mono, 'SF Mono', 'JetBrains Mono', monospace);
-      font-size: var(--text-xs, 11px);
-      color: var(--text-secondary, var(--text-muted, #8e8e93));
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
       flex-shrink: 0;
     }
 
@@ -131,12 +131,12 @@ export class CrowClawCodeExecuteTrace extends LitElement {
       width: 8px;
       height: 8px;
       border-radius: 50%;
-      background: var(--accent, #5b8def);
+      background: var(--accent);
       animation: pulse 1.4s ease-in-out infinite;
     }
 
-    .status.ok { color: var(--success, #30d158); font-weight: 600; }
-    .status.error { color: var(--error, #ff453a); font-weight: 600; }
+    .status.ok { color: var(--success); font-weight: var(--weight-semibold); }
+    .status.error { color: var(--error); font-weight: var(--weight-semibold); }
 
     @keyframes pulse {
       0%, 100% { opacity: 1; transform: scale(1); }
@@ -145,39 +145,39 @@ export class CrowClawCodeExecuteTrace extends LitElement {
 
     .body {
       display: none;
-      padding: 0 var(--sp-3, 12px) var(--sp-3, 12px);
-      border-top: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+      padding: 0 var(--sp-3) var(--sp-3);
+      border-top: 1px solid var(--border);
     }
 
     .body.open { display: block; }
 
-    .section { margin-top: var(--sp-3, 12px); }
+    .section { margin-top: var(--sp-3); }
 
     .section-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: var(--sp-2, 8px);
-      margin-bottom: var(--sp-1, 4px);
+      gap: var(--sp-2);
+      margin-bottom: var(--sp-1);
     }
 
     .section-label {
-      font-size: var(--text-xs, 11px);
-      font-weight: 500;
+      font-size: var(--text-xs);
+      font-weight: var(--weight-medium);
       text-transform: uppercase;
       letter-spacing: 0.5px;
-      color: var(--text-muted, #48484a);
+      color: var(--text-muted);
     }
 
     pre {
       margin: 0;
-      padding: var(--sp-2, 8px) var(--sp-3, 12px);
-      background: var(--surface-1, rgba(255, 255, 255, 0.03));
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      border-radius: var(--radius-sm, 6px);
-      font-family: var(--font-mono, 'SF Mono', 'JetBrains Mono', monospace);
-      font-size: var(--text-xs, 11px);
-      color: var(--text-secondary, #8e8e93);
+      padding: var(--sp-2) var(--sp-3);
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
       line-height: 1.5;
       white-space: pre-wrap;
       word-break: break-word;
@@ -188,29 +188,29 @@ export class CrowClawCodeExecuteTrace extends LitElement {
     .sub-trace {
       display: flex;
       flex-direction: column;
-      gap: var(--sp-1, 4px);
+      gap: var(--sp-1);
     }
 
     .sub-call {
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      border-radius: var(--radius-sm, 6px);
-      padding: var(--sp-2, 8px) var(--sp-3, 12px);
-      background: var(--surface-1, rgba(255, 255, 255, 0.03));
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: var(--sp-2) var(--sp-3);
+      background: var(--surface-1);
       display: flex;
       flex-direction: column;
-      gap: var(--sp-1, 4px);
+      gap: var(--sp-1);
     }
 
     .sub-head {
       display: flex;
       align-items: center;
-      gap: var(--sp-2, 8px);
+      gap: var(--sp-2);
     }
 
     .sub-name {
-      font-family: var(--font-mono, 'SF Mono', 'JetBrains Mono', monospace);
-      font-size: var(--text-xs, 11px);
-      color: var(--text-primary, #ededef);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--text);
       flex: 1;
       min-width: 0;
       overflow: hidden;
@@ -219,9 +219,9 @@ export class CrowClawCodeExecuteTrace extends LitElement {
     }
 
     .sub-duration {
-      font-family: var(--font-mono, 'SF Mono', 'JetBrains Mono', monospace);
-      font-size: var(--text-xs, 11px);
-      color: var(--text-muted, #48484a);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
     }
 
     .sub-dot {
@@ -230,13 +230,13 @@ export class CrowClawCodeExecuteTrace extends LitElement {
       border-radius: 50%;
       flex-shrink: 0;
     }
-    .sub-dot.ok { background: var(--success, #30d158); }
-    .sub-dot.error { background: var(--error, #ff453a); }
+    .sub-dot.ok { background: var(--success); }
+    .sub-dot.error { background: var(--error); }
 
     .sub-detail {
-      font-family: var(--font-mono, 'SF Mono', 'JetBrains Mono', monospace);
-      font-size: var(--text-xs, 11px);
-      color: var(--text-secondary, #8e8e93);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
       white-space: pre-wrap;
       word-break: break-word;
       max-height: 120px;
@@ -244,30 +244,30 @@ export class CrowClawCodeExecuteTrace extends LitElement {
     }
 
     button.action {
-      font-family: var(--font-sans, inherit);
-      font-size: var(--text-xs, 11px);
-      padding: var(--sp-1, 4px) var(--sp-3, 12px);
-      background: var(--surface-1, rgba(255, 255, 255, 0.03));
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      border-radius: var(--radius-sm, 6px);
-      color: var(--text-secondary, #8e8e93);
+      font-family: var(--font-sans);
+      font-size: var(--text-xs);
+      padding: var(--sp-1) var(--sp-3);
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text-muted);
       cursor: pointer;
-      transition: all var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      transition: all var(--duration-fast) var(--ease-spring);
     }
 
     button.action:hover {
-      color: var(--text-primary, #ededef);
-      background: var(--bg-card-hover, rgba(255, 255, 255, 0.07));
+      color: var(--text);
+      background: var(--surface-2);
     }
 
     .error-banner {
-      margin-top: var(--sp-2, 8px);
-      padding: var(--sp-2, 8px) var(--sp-3, 12px);
-      border: 1px solid var(--error, #ff453a);
-      border-radius: var(--radius-sm, 6px);
-      color: var(--error, #ff453a);
-      font-family: var(--font-mono, 'SF Mono', 'JetBrains Mono', monospace);
-      font-size: var(--text-xs, 11px);
+      margin-top: var(--sp-2);
+      padding: var(--sp-2) var(--sp-3);
+      border: 1px solid var(--error);
+      border-radius: var(--radius-sm);
+      color: var(--error);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
     }
   `;
 

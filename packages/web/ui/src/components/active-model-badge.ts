@@ -71,26 +71,26 @@ export class CrowClawActiveModelBadge extends LitElement {
     .badge {
       display: inline-flex;
       align-items: center;
-      gap: var(--sp-2, 6px);
+      gap: var(--sp-2);
       height: 28px;
-      padding: 0 10px;
-      border-radius: var(--radius-pill, 999px);
-      border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-      background: var(--bg-input, rgba(255, 255, 255, 0.03));
-      color: var(--text-primary, #ededef);
-      font-size: var(--text-xs, 11px);
-      font-weight: 500;
-      font-family: var(--font-sans, 'Inter', sans-serif);
+      padding: 0 var(--sp-3);
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: var(--surface-1);
+      color: var(--text);
+      font-size: var(--text-xs);
+      font-weight: var(--weight-medium);
+      font-family: var(--font-sans);
       cursor: pointer;
       max-width: 260px;
     }
 
     .badge:hover {
-      border-color: var(--accent, #5b8def);
+      border-color: var(--accent);
     }
 
     .badge:focus-visible {
-      outline: 2px solid var(--accent, #5b8def);
+      outline: 2px solid var(--accent);
       outline-offset: 1px;
     }
 
@@ -109,7 +109,7 @@ export class CrowClawActiveModelBadge extends LitElement {
     }
 
     .err {
-      color: var(--text-muted, #6f6f78);
+      color: var(--text-muted);
       font-style: italic;
     }
   `;

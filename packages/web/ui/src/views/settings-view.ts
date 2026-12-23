@@ -417,7 +417,7 @@ const gradeColor = (grade: string): string => {
     case 'B':
       return 'var(--success)';
     case 'C':
-      return 'var(--warning)';
+      return 'var(--warn)';
     default:
       return 'var(--error)';
   }
@@ -426,11 +426,11 @@ const gradeColor = (grade: string): string => {
 const severityColor = (severity: string): string => {
   switch (severity) {
     case 'warning':
-      return 'var(--warning)';
+      return 'var(--warn)';
     case 'critical':
       return 'var(--error)';
     default:
-      return 'var(--text-secondary)';
+      return 'var(--text-muted)';
   }
 };
 
@@ -505,8 +505,8 @@ export class SettingsView extends LitElement {
       }
 
       .tab-row-label {
-        font-size: 10px;
-        font-weight: 600;
+        font-size: var(--text-2xs);
+        font-weight: var(--weight-semibold);
         color: var(--text-muted);
         text-transform: uppercase;
         letter-spacing: 1px;
@@ -515,7 +515,7 @@ export class SettingsView extends LitElement {
       }
 
       .tab-row.advanced .tab {
-        font-size: 10px;
+        font-size: var(--text-2xs);
         opacity: 0.75;
         padding: var(--sp-1) var(--sp-3);
       }
@@ -523,7 +523,7 @@ export class SettingsView extends LitElement {
       .tab {
         padding: var(--sp-2) var(--sp-4);
         font-size: var(--text-xs);
-        font-weight: 500;
+        font-weight: var(--weight-medium);
         color: var(--text-muted);
         cursor: pointer;
         border-bottom: 2px solid transparent;
@@ -532,7 +532,7 @@ export class SettingsView extends LitElement {
       }
 
       .tab:hover {
-        color: var(--text-secondary);
+        color: var(--text-muted);
       }
 
       .tab.active {
@@ -547,9 +547,9 @@ export class SettingsView extends LitElement {
         gap: var(--sp-1);
         padding: var(--sp-1) var(--sp-2);
         font-size: var(--text-xs);
-        font-weight: 500;
+        font-weight: var(--weight-medium);
         color: var(--success);
-        background: var(--accent-soft, rgba(46, 160, 67, 0.12));
+        background: var(--accent-soft);
         border: 1px solid var(--success);
         border-radius: var(--radius-sm);
         cursor: help;
@@ -580,7 +580,7 @@ export class SettingsView extends LitElement {
         gap: var(--sp-1);
         margin-bottom: var(--sp-3);
         font-size: var(--text-sm);
-        color: var(--text-primary);
+        color: var(--text);
       }
 
       .profile-summary .label {
@@ -601,7 +601,7 @@ export class SettingsView extends LitElement {
       }
 
       .raw-config-disclosure summary:hover {
-        color: var(--text-secondary);
+        color: var(--text-muted);
       }
 
       /* Summary cards row */
@@ -631,8 +631,8 @@ export class SettingsView extends LitElement {
 
       .summary-card .value {
         font-size: var(--text-lg);
-        font-weight: 700;
-        color: var(--text-primary);
+        font-weight: var(--weight-bold);
+        color: var(--text);
         font-family: var(--font-mono);
       }
 
@@ -644,8 +644,8 @@ export class SettingsView extends LitElement {
         width: 56px;
         height: 56px;
         border-radius: var(--radius-md);
-        font-size: 28px;
-        font-weight: 800;
+        font-size: var(--text-2xl);
+        font-weight: var(--weight-bold);
         font-family: var(--font-mono);
         border: 2px solid;
       }
@@ -666,13 +666,13 @@ export class SettingsView extends LitElement {
       .toggle-info {
         display: flex;
         flex-direction: column;
-        gap: 2px;
+        gap: var(--sp-0-5);
       }
 
       .toggle-name {
         font-size: var(--text-sm);
-        font-weight: 500;
-        color: var(--text-primary);
+        font-weight: var(--weight-medium);
+        color: var(--text);
       }
 
       .toggle-desc {
@@ -709,7 +709,7 @@ export class SettingsView extends LitElement {
         height: 16px;
         left: 2px;
         bottom: 2px;
-        background: var(--text-primary);
+        background: var(--text);
         border-radius: 50%;
         transition: transform var(--duration-fast);
       }
@@ -733,7 +733,7 @@ export class SettingsView extends LitElement {
         text-align: left;
         padding: var(--sp-2) var(--sp-3);
         font-size: var(--text-xs);
-        font-weight: 600;
+        font-weight: var(--weight-semibold);
         color: var(--text-muted);
         text-transform: uppercase;
         letter-spacing: 0.6px;
@@ -742,7 +742,7 @@ export class SettingsView extends LitElement {
 
       .data-table td {
         padding: var(--sp-2) var(--sp-3);
-        color: var(--text-primary);
+        color: var(--text);
         border-bottom: 1px solid var(--border);
       }
 
@@ -762,8 +762,8 @@ export class SettingsView extends LitElement {
       .filter-row select {
         padding: var(--sp-1) var(--sp-3);
         border: 1px solid var(--border);
-        background: var(--bg-input);
-        color: var(--text-primary);
+        background: var(--surface-1);
+        color: var(--text);
         font-size: var(--text-xs);
         font-family: inherit;
         outline: none;
@@ -809,12 +809,12 @@ export class SettingsView extends LitElement {
         border-bottom: 1px solid var(--border);
       }
       .fb-row.fb-head {
-        font-weight: 600;
+        font-weight: var(--weight-semibold);
         font-size: var(--text-xs);
-        background: var(--bg-card);
+        background: var(--surface-1);
         position: sticky;
         top: 0;
-        z-index: 1;
+        z-index: var(--z-raised);
       }
       .fb-virt {
         display: block;
@@ -831,8 +831,8 @@ export class SettingsView extends LitElement {
       }
 
       .mem-item:hover {
-        border-color: rgba(255, 255, 255, 0.14);
-        background: var(--bg-card-hover);
+        border-color: var(--border-strong);
+        background: var(--surface-2);
       }
 
       .mem-item.selected {
@@ -849,8 +849,8 @@ export class SettingsView extends LitElement {
 
       .mem-key {
         font-size: var(--text-sm);
-        font-weight: 600;
-        color: var(--text-primary);
+        font-weight: var(--weight-semibold);
+        color: var(--text);
         font-family: var(--font-mono);
       }
 
@@ -885,14 +885,14 @@ export class SettingsView extends LitElement {
 
       .mem-detail-key {
         font-size: var(--text-sm);
-        font-weight: 600;
-        color: var(--text-primary);
+        font-weight: var(--weight-semibold);
+        color: var(--text);
         font-family: var(--font-mono);
       }
 
       .mem-detail-body {
         font-size: var(--text-sm);
-        color: var(--text-secondary);
+        color: var(--text-muted);
         white-space: pre-wrap;
         word-break: break-word;
         line-height: 1.6;
@@ -911,10 +911,10 @@ export class SettingsView extends LitElement {
       .mem-redaction {
         display: inline-flex;
         align-items: center;
-        gap: 4px;
-        padding: 1px 6px;
-        font-size: 9px;
-        font-weight: 600;
+        gap: var(--sp-1);
+        padding: 1px var(--sp-1-5);
+        font-size: var(--text-2xs);
+        font-weight: var(--weight-semibold);
         letter-spacing: 0.3px;
         text-transform: uppercase;
         border-radius: var(--radius-sm);
@@ -924,20 +924,20 @@ export class SettingsView extends LitElement {
 
       .mem-redaction.low {
         color: var(--success);
-        background: rgba(48, 209, 88, 0.08);
-        border-color: rgba(48, 209, 88, 0.25);
+        background: var(--success-soft);
+        border-color: var(--success-border);
       }
 
       .mem-redaction.medium {
-        color: var(--warn, #ffcc00);
-        background: rgba(255, 204, 0, 0.1);
-        border-color: rgba(255, 204, 0, 0.35);
+        color: var(--warn);
+        background: var(--warn-soft);
+        border-color: var(--warn-border);
       }
 
       .mem-redaction.high {
         color: var(--error);
-        background: rgba(255, 69, 58, 0.1);
-        border-color: rgba(255, 69, 58, 0.4);
+        background: var(--error-soft);
+        border-color: var(--error-border);
       }
 
       .mem-bulk-bar {
@@ -953,13 +953,13 @@ export class SettingsView extends LitElement {
       }
 
       .mem-bulk-bar.armed {
-        border-color: rgba(255, 69, 58, 0.4);
-        background: rgba(255, 69, 58, 0.05);
+        border-color: var(--error-border);
+        background: var(--error-soft);
       }
 
       .mem-bulk-count {
-        font-weight: 600;
-        color: var(--text-primary);
+        font-weight: var(--weight-semibold);
+        color: var(--text);
         font-family: var(--font-mono);
       }
 
@@ -999,21 +999,21 @@ export class SettingsView extends LitElement {
       }
 
       .mem-row-detail-banner.medium {
-        color: var(--warn, #ffcc00);
-        background: rgba(255, 204, 0, 0.08);
-        border: 1px solid rgba(255, 204, 0, 0.25);
+        color: var(--warn);
+        background: var(--warn-soft);
+        border: 1px solid var(--warn-border);
       }
 
       .mem-row-detail-banner.high {
         color: var(--error);
-        background: rgba(255, 69, 58, 0.08);
-        border: 1px solid rgba(255, 69, 58, 0.3);
+        background: var(--error-soft);
+        border: 1px solid var(--error-border);
       }
 
       .warn-box {
-        border: 1px solid rgba(255, 204, 0, 0.35);
-        background: rgba(255, 204, 0, 0.08);
-        color: var(--text-secondary);
+        border: 1px solid var(--warn-border);
+        background: var(--warn-soft);
+        color: var(--text-muted);
         border-radius: var(--radius-md);
         padding: var(--sp-3);
         font-size: var(--text-xs);
@@ -1022,7 +1022,7 @@ export class SettingsView extends LitElement {
 
       .preview-box {
         border: 1px solid var(--border);
-        background: var(--bg-card);
+        background: var(--surface-1);
         border-radius: var(--radius-md);
         padding: var(--sp-3);
         margin-top: var(--sp-3);
@@ -1037,7 +1037,7 @@ export class SettingsView extends LitElement {
       .diff-box {
         font-family: var(--font-mono);
         font-size: var(--text-xs);
-        color: var(--text-secondary);
+        color: var(--text-muted);
         white-space: pre-wrap;
         word-break: break-word;
         max-height: 220px;
@@ -1047,13 +1047,13 @@ export class SettingsView extends LitElement {
 
       /* Log output */
       .log-output {
-        background: rgba(0, 0, 0, 0.3);
+        background: var(--backdrop);
         border: 1px solid var(--border);
         border-radius: var(--radius-md);
         padding: var(--sp-3);
         font-family: var(--font-mono);
         font-size: var(--text-xs);
-        color: var(--text-secondary);
+        color: var(--text-muted);
         line-height: 1.6;
         max-height: 500px;
         overflow-y: auto;
@@ -1102,7 +1102,7 @@ export class SettingsView extends LitElement {
       .scope-btn {
         padding: var(--sp-1) var(--sp-3);
         font-size: var(--text-xs);
-        font-weight: 500;
+        font-weight: var(--weight-medium);
         color: var(--text-muted);
         background: var(--surface-1);
         border: 1px solid var(--border);
@@ -1112,8 +1112,8 @@ export class SettingsView extends LitElement {
       }
 
       .scope-btn:hover {
-        color: var(--text-secondary);
-        border-color: rgba(255, 255, 255, 0.15);
+        color: var(--text-muted);
+        border-color: var(--border-strong);
       }
 
       .scope-btn.active {
@@ -1132,8 +1132,8 @@ export class SettingsView extends LitElement {
 
       .section-title {
         font-size: var(--text-base);
-        font-weight: 600;
-        color: var(--text-primary);
+        font-weight: var(--weight-semibold);
+        color: var(--text);
       }
     `,
   ];
@@ -2267,7 +2267,7 @@ export class SettingsView extends LitElement {
     const activeModelLine = primary?.model
       ? html`<div class="form-group">
           <span class="label" style="color:var(--text-muted);font-size:var(--text-xs)">Active model:</span>
-          <span style="font-family:var(--font-mono);font-size:var(--text-sm);color:var(--text-primary);margin-left:var(--sp-2)">${primary.model}</span>
+          <span style="font-family:var(--font-mono);font-size:var(--text-sm);color:var(--text);margin-left:var(--sp-2)">${primary.model}</span>
           <span style="color:var(--text-muted);margin:0 var(--sp-2)">·</span>
           <a href="#connect" style="color:var(--accent);font-size:var(--text-xs);text-decoration:none">Edit in Connect → Providers</a>
         </div>`
@@ -2625,11 +2625,11 @@ export class SettingsView extends LitElement {
     const enabled = !tool.disabled;
     return html`
       <div class="card">
-        <div class="card-name" style="font-size:var(--text-sm);font-weight:600;color:var(--text-primary);margin-bottom:var(--sp-1);display:flex;align-items:center;gap:var(--sp-2)">
+        <div class="card-name" style="font-size:var(--text-sm);font-weight: var(--weight-semibold);color:var(--text);margin-bottom:var(--sp-1);display:flex;align-items:center;gap:var(--sp-2)">
           ${tool.name}
           ${enabled ? nothing : html`<span class="tag">Disabled</span>`}
         </div>
-        <div class="card-desc" style="font-size:var(--text-xs);color:var(--text-secondary);line-height:1.5;margin-bottom:var(--sp-3)">${tool.description || 'No description'}</div>
+        <div class="card-desc" style="font-size:var(--text-xs);color:var(--text-muted);line-height:1.5;margin-bottom:var(--sp-3)">${tool.description || 'No description'}</div>
         <div class="card-footer" style="display:flex;justify-content:flex-end;margin-top:var(--sp-3);padding-top:var(--sp-3);border-top:1px solid var(--border)">
           <crowclaw-toggle
             .checked=${enabled}
@@ -2644,11 +2644,11 @@ export class SettingsView extends LitElement {
   private _renderPresetCard(preset: Preset) {
     return html`
       <div class="card">
-        <div class="card-name" style="font-size:var(--text-sm);font-weight:600;color:var(--text-primary);margin-bottom:var(--sp-1);display:flex;align-items:center;gap:var(--sp-2)">
+        <div class="card-name" style="font-size:var(--text-sm);font-weight: var(--weight-semibold);color:var(--text);margin-bottom:var(--sp-1);display:flex;align-items:center;gap:var(--sp-2)">
           ${preset.name}
           ${preset.active ? html`<span class="tag" style="color:var(--success)">Active</span>` : nothing}
         </div>
-        <div class="card-desc" style="font-size:var(--text-xs);color:var(--text-secondary);line-height:1.5;margin-bottom:var(--sp-3)">${preset.description || 'No description'}</div>
+        <div class="card-desc" style="font-size:var(--text-xs);color:var(--text-muted);line-height:1.5;margin-bottom:var(--sp-3)">${preset.description || 'No description'}</div>
         <div class="card-footer" style="display:flex;justify-content:flex-end;margin-top:var(--sp-3);padding-top:var(--sp-3);border-top:1px solid var(--border)">
           ${preset.active
             ? html`<span class="tag ok">Activated</span>`
@@ -2744,11 +2744,11 @@ export class SettingsView extends LitElement {
   private _renderSkillCard(skill: Skill) {
     return html`
       <div class="card ${this.editingSkillSlug === skill.slug ? 'editing' : ''}">
-        <div class="card-name" style="font-size:var(--text-sm);font-weight:600;color:var(--text-primary);margin-bottom:var(--sp-1)">${skill.title}</div>
-        <div class="card-desc" style="font-size:var(--text-xs);color:var(--text-secondary);line-height:1.5;margin-bottom:var(--sp-3)">${skill.summary || 'No summary'}</div>
+        <div class="card-name" style="font-size:var(--text-sm);font-weight: var(--weight-semibold);color:var(--text);margin-bottom:var(--sp-1)">${skill.title}</div>
+        <div class="card-desc" style="font-size:var(--text-xs);color:var(--text-muted);line-height:1.5;margin-bottom:var(--sp-3)">${skill.summary || 'No summary'}</div>
         ${skill.triggers.length > 0
           ? html`
-              <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:var(--sp-2)">
+              <div style="display:flex;flex-wrap:wrap;gap:var(--sp-1);margin-top:var(--sp-2)">
                 ${skill.triggers.map((t) => html`<span class="tag">${t}</span>`)}
               </div>
             `
@@ -2800,7 +2800,7 @@ export class SettingsView extends LitElement {
     const isEdit = this.editingSkillSlug !== null;
     return html`
       <div class="sub-card" style="padding:var(--sp-5);margin-bottom:var(--sp-5)">
-        <div style="font-size:var(--text-base);font-weight:600;color:var(--text-primary);margin-bottom:var(--sp-4)">${isEdit ? 'Edit Skill' : 'Create Skill'}</div>
+        <div style="font-size:var(--text-base);font-weight: var(--weight-semibold);color:var(--text);margin-bottom:var(--sp-4)">${isEdit ? 'Edit Skill' : 'Create Skill'}</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-4)">
           <div class="form-group">
             <label class="form-label">Title</label>
@@ -2857,7 +2857,7 @@ export class SettingsView extends LitElement {
   private _renderImportForm() {
     return html`
       <div class="sub-card" style="padding:var(--sp-5);margin-bottom:var(--sp-5)">
-        <div style="font-size:var(--text-base);font-weight:600;color:var(--text-primary);margin-bottom:var(--sp-3)">Import SKILL.md</div>
+        <div style="font-size:var(--text-base);font-weight: var(--weight-semibold);color:var(--text);margin-bottom:var(--sp-3)">Import SKILL.md</div>
         <div class="form-group">
           <textarea class="form-input"
                     rows="10"
@@ -3047,11 +3047,11 @@ export class SettingsView extends LitElement {
                           </td>
                           <td><span class="tag">${ev.type}</span></td>
                           <td>
-                            <span style="color:${severityColor(ev.severity)};font-weight:600;font-size:var(--text-xs)">
+                            <span style="color:${severityColor(ev.severity)};font-weight: var(--weight-semibold);font-size:var(--text-xs)">
                               ${ev.severity.toUpperCase()}
                             </span>
                           </td>
-                          <td style="color:var(--text-secondary)">${ev.detail}</td>
+                          <td style="color:var(--text-muted)">${ev.detail}</td>
                         </tr>
                       `,
                     )}
@@ -3275,7 +3275,7 @@ export class SettingsView extends LitElement {
                           ${learning.drafts.slice(0, 10).map((draft) => html`
                             <tr>
                               <td>
-                                <div style="font-weight:600">${draft.title}</div>
+                                <div style="font-weight: var(--weight-semibold)">${draft.title}</div>
                                 <div style="font-size:var(--text-xs);color:var(--text-muted)">${draft.summary}</div>
                               </td>
                               <td><span class="tag">${draft.status}</span></td>

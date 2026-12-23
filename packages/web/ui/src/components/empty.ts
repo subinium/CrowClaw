@@ -29,11 +29,11 @@ export class CrowClawEmpty extends LitElement {
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: var(--sp-8, 32px) var(--sp-4, 16px);
-      gap: var(--sp-3, 12px);
+      padding: var(--sp-8) var(--sp-4);
+      gap: var(--sp-3);
       text-align: center;
-      color: var(--text-muted, #8a8a8e);
-      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Inter', sans-serif);
+      color: var(--text-muted);
+      font-family: var(--font-sans);
     }
 
     .illustration {
@@ -41,44 +41,44 @@ export class CrowClawEmpty extends LitElement {
       height: 150px;
       opacity: 0.55;
       flex-shrink: 0;
-      color: var(--accent, #5b8def);
+      color: var(--accent);
     }
 
     .title {
-      font-size: var(--text-base, 14px);
-      font-weight: 600;
-      color: var(--text-primary, #ededef);
+      font-size: var(--text-base);
+      font-weight: var(--weight-semibold);
+      color: var(--text);
       letter-spacing: -0.01em;
     }
 
     .description {
-      font-size: var(--text-xs, 12px);
-      color: var(--text-muted, #8a8a8e);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
       line-height: 1.5;
       max-width: 320px;
     }
 
     .cta {
-      margin-top: var(--sp-2, 8px);
+      margin-top: var(--sp-2);
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      padding: var(--sp-2, 8px) var(--sp-4, 16px);
-      background: var(--accent, #5b8def);
-      color: #fff;
-      border: 1px solid var(--accent, #5b8def);
-      border-radius: var(--radius-sm, 4px);
-      font-size: var(--text-sm, 13px);
-      font-weight: 500;
+      padding: var(--sp-2) var(--sp-4);
+      background: var(--accent-strong);
+      color: var(--on-accent);
+      border: 1px solid var(--accent-strong);
+      border-radius: var(--radius-sm);
+      font-size: var(--text-sm);
+      font-weight: var(--weight-medium);
       font-family: inherit;
       cursor: pointer;
       text-decoration: none;
-      transition: background var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1));
+      transition: background var(--duration-fast) var(--ease-spring);
     }
 
     .cta:hover {
-      background: var(--accent-hover, #c4493b);
-      border-color: var(--accent-hover, #c4493b);
+      background: var(--accent-strong-hover);
+      border-color: var(--accent-strong-hover);
     }
 
     .cta:active {
