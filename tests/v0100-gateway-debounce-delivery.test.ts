@@ -93,4 +93,21 @@ describe('gateway debouncer leader election (webhook routes)', () => {
     expect(sendMessageBodies[0]?.text).toContain('first\nsecond\nthird');
     await runtime.shutdown();
   });
+
+  it('retries the Telegram webhook reply through the shared delivery helper', async () => {
+    const provider = new CountingProvider();
+    const runtime = await createTelegramRuntime(provider);
+    // First attempt fails with a non-parse error so the retry policy (not the
+    // Markdown fallback inside sendTelegramMessage) is what re-sends.
+    const { sendMessageBodies } = stubTelegramApi([{ ok: false, description: 'Too Many Requests: retry after 1' }]);
+    const outbound: unknown[] = [];
+    runtime.eventBus.subscribe((event) => { if (event.type === 'gateway:outbound') outbound.push(event); });
+
+    const response = await postUpdate(runtime, 201, 'hello');
+    expect(response.status).toBe(200);
+    expect(provider.requests).toHaveLength(1);
+    expect(sendMessageBodies).toHaveLength(2);
+    expect(outbound).toHaveLength(2);
+    await runtime.shutdown();
+  });
 });

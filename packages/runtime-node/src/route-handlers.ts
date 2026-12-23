@@ -27,6 +27,7 @@ import {
   buildEmailDispatch,
   buildGatewayDeliveryPlan,
   buildGatewayIdempotencyKey,
+  buildGatewayRetryPolicy,
   buildGatewaySessionKey,
   buildMatrixDispatch,
   buildSignalDispatch,
@@ -46,6 +47,7 @@ import {
   createTypingIndicator,
   deleteTelegramWebhook,
   evaluateGatewayEndpointPolicy,
+  executeWithRetry,
   getTelegramWebhookInfo,
   normalizeDiscordWebhook,
   normalizeEmailWebhook,
@@ -63,7 +65,6 @@ import {
   probeTelegram,
   probeWhatsApp,
   resolveGatewayEndpointPolicy,
-  sendTelegramMessage,
   setTelegramWebhook,
   verifySlackSignature,
   type GatewayCallerScope,
@@ -2823,9 +2824,17 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
           });
           typing?.stop();
           await memoryService.captureSessionSummary(dispatch.sessionId, result.session.messages);
-          // Send the agent response back to the Telegram chat
+          // Reply through the shared delivery helper (activity log + gateway
+          // events) with the platform retry policy, like GatewayRunner does,
+          // instead of a single fire-and-forget send.
           if (telegramToken && chatId && result.finalResponse) {
-            await sendTelegramMessage(telegramToken, chatId, result.finalResponse, { parseMode: 'Markdown' });
+            const delivery = await executeWithRetry(
+              () => deliverToGateway({ platform: 'telegram', config: { token: telegramToken, chatId } }, result.finalResponse),
+              buildGatewayRetryPolicy('telegram'),
+            );
+            if (!delivery.ok) {
+              log.warn('Telegram webhook reply delivery failed', { component: 'gateway', attempts: delivery.attempts, error: delivery.lastError });
+            }
           }
           return Response.json(result);
         } catch (err: unknown) {
