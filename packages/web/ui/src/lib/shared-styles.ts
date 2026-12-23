@@ -55,6 +55,7 @@ export const controlStyles = css`
   .form-select,
   .srch {
     display: block;
+    box-sizing: border-box;
     width: 100%;
     height: var(--control-md);
     padding: 0 var(--sp-3);

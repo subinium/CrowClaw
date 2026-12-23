@@ -680,7 +680,7 @@ export class SettingsView extends LitElement {
       .switch .slider {
         position: absolute;
         inset: 0;
-        background: var(--border);
+        background: var(--control-border);
         border-radius: var(--radius-pill);
         transition: background var(--duration-fast);
       }
@@ -692,13 +692,14 @@ export class SettingsView extends LitElement {
         height: 16px;
         left: 2px;
         bottom: 2px;
-        background: var(--text);
+        background: var(--on-accent);
+        box-shadow: var(--shadow-sm);
         border-radius: 50%;
         transition: transform var(--duration-fast);
       }
 
       .switch input:checked + .slider {
-        background: var(--accent);
+        background: var(--accent-strong);
       }
 
       .switch input:checked + .slider::before {

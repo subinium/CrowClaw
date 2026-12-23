@@ -19,8 +19,8 @@ import { baseStyles } from '../lib/shared-styles.js';
 const SHARED_STYLES = css`
   :host {
     display: block;
-    --cc-skel-base: var(--surface-2);
-    --cc-skel-hi: var(--surface-1);
+    --cc-skel-base: var(--tint-strong);
+    --cc-skel-hi: var(--tint-hover);
   }
 
   .skel {

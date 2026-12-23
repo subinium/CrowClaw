@@ -21,14 +21,14 @@ export class CrowClawToggle extends LitElement {
       width: 36px;
       height: 20px;
       border-radius: var(--radius-pill);
-      background: var(--text-muted);
+      background: var(--control-border);
       cursor: pointer;
       transition: background var(--duration-normal) var(--ease-spring);
       flex-shrink: 0;
     }
 
     .track[aria-checked='true'] {
-      background: var(--accent);
+      background: var(--accent-strong);
     }
 
     .thumb {

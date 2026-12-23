@@ -136,6 +136,10 @@ export class CrowClawButton extends LitElement {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    /* Icons placed in the default slot sit on the text's center line too. */
+    ::slotted(crowclaw-icon) {
+      vertical-align: middle;
+    }
 
     /* Icon slot wrapper — hidden while loading */
     .icon-slot {

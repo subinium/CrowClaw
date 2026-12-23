@@ -2607,7 +2607,7 @@ export class ChatView extends LitElement {
                 aria-label="New session"
                 @click=${this._createSession}
               >
-                <crowclaw-icon name="send" size="14" aria-hidden="true"></crowclaw-icon>
+                <crowclaw-icon slot="icon" name="send" size="14"></crowclaw-icon>
                 New
               </crowclaw-button>
             </div>
