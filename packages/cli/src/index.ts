@@ -4,7 +4,8 @@ import { readFile, writeFile, mkdir, access, constants, appendFile, copyFile, re
 import { existsSync, readFileSync, writeFileSync, appendFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
-import { spawnSync as nodeSpawnSync } from 'node:child_process';
+import { resolveTailnetBindHost } from './commands/tailnet.js';
+import type { TailnetDoctorOptions } from './commands/tailnet.js';
 import type { NodeRuntimeOptions } from '@crowclaw/runtime-node';
 import { GatewayRunner, type GatewayStatus } from '@crowclaw/gateway';
 
@@ -166,7 +167,9 @@ export type CliCommandName =
   // v0.9.0 Hermes parity:
   | 'oneshot'      // #332: crowclaw -z "<prompt>"
   | 'update'       // #332: crowclaw update [--check] [--backup]
-  | 'debug-share'; // sibling Agent A — registered here so the dispatch table is complete
+  | 'debug-share' // sibling Agent A — registered here so the dispatch table is complete
+  // v0.10.0:
+  | 'tailnet';     // crowclaw tailnet status|serve|unserve|whois
 
 export interface ParsedCliCommand {
   command: CliCommandName;
@@ -225,6 +228,9 @@ export interface ParsedCliCommand {
   // Agent A sibling (#293): `crowclaw debug-share`. Parsed here so dispatch
   // is unified; the actual handler lives in `commands/debug-share.ts`.
   debugShareArgs?: string[];
+  // v0.10.0: `crowclaw tailnet <subcommand> [...args]`; handler in `commands/tailnet.ts`.
+  tailnetSubcommand?: string;
+  tailnetArgs?: string[];
 }
 
 export interface CliRuntimeLike {
@@ -243,48 +249,29 @@ export interface CliRunOptions {
   runtimeOptions?: NodeRuntimeOptions;
 }
 
-export interface TailnetBindPlan {
-  hostname?: string;
-  source: 'disabled' | 'tailscale' | 'fallback';
-  warning?: string;
-}
-
-export function resolveTailnetBindHost(options: {
-  env?: Record<string, string | undefined>;
-  fallbackHost?: string;
-  spawnSync?: (command: string, args: string[], options: { encoding: 'utf-8' }) => { stdout?: string; stderr?: string; status?: number | null; error?: { message?: string } };
-} = {}): TailnetBindPlan {
-  const env = options.env ?? process.env;
-  if (env.CROWCLAW_BIND_TAILNET_ONLY !== '1' && env.CROWCLAW_BIND_TAILNET_ONLY !== 'true') {
-    return { source: 'disabled', ...(options.fallbackHost ? { hostname: options.fallbackHost } : {}) };
-  }
-  const spawn = options.spawnSync ?? nodeSpawnSync;
-  const explicit = env.CROWCLAW_TAILNET_HOST ?? env.CROWCLAW_TAILNET_IP;
-  if (explicit?.trim()) {
-    return { hostname: explicit.trim(), source: 'tailscale' };
-  }
-  try {
-    const result = spawn('tailscale', ['ip', '-4'], { encoding: 'utf-8' });
-    const stdout = typeof result.stdout === 'string' ? result.stdout : result.stdout?.toString('utf-8');
-    const stderr = typeof result.stderr === 'string' ? result.stderr : result.stderr?.toString('utf-8');
-    const address = stdout?.trim().split(/\s+/).find(Boolean);
-    if (result.status === 0 && address) {
-      return { hostname: address, source: 'tailscale' };
-    }
-    const detail = result.error?.message ?? stderr?.trim() ?? `exit ${result.status ?? 'unknown'}`;
-    return {
-      ...(options.fallbackHost ? { hostname: options.fallbackHost } : {}),
-      source: 'fallback',
-      warning: `CROWCLAW_BIND_TAILNET_ONLY=1 but tailscale ip -4 failed: ${detail}`,
-    };
-  } catch (err: unknown) {
-    return {
-      ...(options.fallbackHost ? { hostname: options.fallbackHost } : {}),
-      source: 'fallback',
-      warning: `CROWCLAW_BIND_TAILNET_ONLY=1 but tailscale ip -4 failed: ${err instanceof Error ? err.message : String(err)}`,
-    };
-  }
-}
+// Tailnet bind resolution moved to commands/tailnet.ts (v0.10.0); re-exported
+// here under the same names for compatibility.
+export {
+  resolveTailnetBindHost,
+  resolveTailnetBindHostAsync,
+  runTailnetCommand,
+  runTailnetDoctorChecks,
+  renderTailnetHelp,
+  buildTailscaleServeArgs,
+  buildTailscaleUnserveArgs,
+  funnelAuthGuard,
+} from './commands/tailnet.js';
+export type {
+  TailnetBindPlan,
+  TailnetBindOptions,
+  TailnetBindAsyncOptions,
+  TailnetClientLike,
+  TailnetCommandDeps,
+  TailnetCommandResult,
+  TailnetDoctorOptions,
+  TailnetDoctorResult,
+  TailnetRunner,
+} from './commands/tailnet.js';
 
 /**
  * Distinct exit codes for the CLI process. Documented in `--help`.
@@ -728,6 +715,18 @@ export function parseCliArgs(argv: string[]): ParsedCliCommand {
     };
   }
 
+  // v0.10.0: `tailnet [status|serve|unserve|whois|help] [...args]`. Flags are
+  // parsed by `commands/tailnet.ts` so this table stays small.
+  if (first === 'tailnet') {
+    return {
+      command: 'tailnet',
+      tailnetSubcommand: rest[0] ?? 'status',
+      tailnetArgs: rest.slice(1),
+      noOnboarding,
+      noResume,
+    };
+  }
+
   // gateway — supports subcommands: status, connect <platform>
   if (first === 'gateway') {
     const gatewaySubcommand = rest[0] ?? 'status';
@@ -932,6 +931,10 @@ export function renderCliHelp(): string {
     '  chat "msg"          One-shot chat message',
     '  serve               Start HTTP server + dashboard',
     '  gateway status      Show gateway platform connection status',
+    '  tailnet status      Show Tailscale state, MagicDNS URL and serve/funnel exposure',
+    '  tailnet serve       Expose CrowClaw on tailnet HTTPS via `tailscale serve` (--port --https --funnel --dry-run)',
+    '  tailnet unserve     Remove the `tailscale serve` handler (--https 443)',
+    '  tailnet whois <ip>  Show the Tailscale user and node behind a tailnet IP[:port]',
     '  gateway connect <p> Connect a platform (e.g., telegram)',
     '  migrate import      Import Hermes/OpenClaw config, memories, personas, skills',
     '  mcp list            List connected MCP servers',
@@ -1278,7 +1281,12 @@ function padLabel(label: string, width = 16): string {
   return `${label} ${dots}`;
 }
 
-export async function runDoctor(runtime: CliRuntimeLike): Promise<DoctorReport> {
+export interface DoctorOptions {
+  /** Tailscale probes (injectable for tests); `false` skips the Tailscale section. */
+  tailnet?: TailnetDoctorOptions | false;
+}
+
+export async function runDoctor(runtime: CliRuntimeLike, options: DoctorOptions = {}): Promise<DoctorReport> {
   const checks: DoctorCheckResult[] = [];
   const issues: string[] = [];
 
@@ -1447,6 +1455,18 @@ export async function runDoctor(runtime: CliRuntimeLike): Promise<DoctorReport> 
     }
   } catch {
     checks.push({ name: 'Dashboard', status: 'warn', detail: 'Not available' });
+  }
+
+  // 8. Tailscale (optional). Best-effort: a probe failure never breaks the report.
+  if (options.tailnet !== false) {
+    try {
+      const { runTailnetDoctorChecks } = await import('./commands/tailnet.js');
+      const tailnet = await runTailnetDoctorChecks(options.tailnet ?? {});
+      checks.push(...tailnet.checks);
+      issues.push(...tailnet.issues);
+    } catch {
+      checks.push({ name: 'Tailscale', status: 'warn', detail: 'Could not run Tailscale checks' });
+    }
   }
 
   return { checks, issues };
@@ -2997,6 +3017,13 @@ export async function runCli(argv: string[], options: CliRunOptions = {}): Promi
   if (parsed.command === 'migrate') {
     return runMigrateCommand(parsed);
   }
+  if (parsed.command === 'tailnet') {
+    // Talks to tailscaled only; no runtime needed.
+    const { runTailnetCommand } = await import('./commands/tailnet.js');
+    const result = await runTailnetCommand(parsed.tailnetSubcommand, parsed.tailnetArgs ?? []);
+    if (result.exitCode !== 0) process.exitCode = result.exitCode;
+    return result.output;
+  }
 
   const runtime = options.runtime ?? await lazyCreateRuntime(runtimeOptionsForParsed(parsed, options.runtimeOptions));
 
@@ -3904,6 +3931,18 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     case 'migrate': {
       const output = await runMigrateCommand(parsed);
       stdout.write(output + '\n');
+      return;
+    }
+
+    case 'tailnet': {
+      // v0.10.0: progress lines stream before `tailscale serve` runs, since it
+      // may wait for the operator to enable HTTPS through a printed link.
+      const { runTailnetCommand } = await import('./commands/tailnet.js');
+      const result = await runTailnetCommand(parsed.tailnetSubcommand, parsed.tailnetArgs ?? [], {
+        log: (line) => stdout.write(line + '\n'),
+      });
+      stdout.write(result.output + '\n');
+      if (result.exitCode !== 0) process.exitCode = result.exitCode;
       return;
     }
 
