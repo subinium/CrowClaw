@@ -1,101 +1,192 @@
 /**
- * SSE streaming client for CrowClaw chat.
- * Ported from vanilla JS sndStream() + handleStreamEvent().
+ * Server-Sent Events clients for CrowClaw:
+ * - `streamMessage`: the per-request chat stream (`POST /api/sessions/:id/stream`).
+ * - `connectRealtimeEventStream`: the global event stream in envelope mode
+ *   (`GET /api/events?v=1`), used as the WebSocket fallback.
+ * Wire formats are documented in docs/realtime-protocol.md.
  */
 
+import type { ChatStreamFrame } from './realtime-types.js';
 import { getCurrentLocale } from './i18n.js';
 
-export interface StreamEvent {
-  type:
-    | 'text-delta'
-    | 'tool-start'
-    | 'tool-end'
-    // v0.8.1 (#242): runtime EventBus tool lifecycle bridged into the
-    // per-session SSE stream. `tool-start` (extended below with `args` /
-    // `startedAt`) fires when the instrumented ToolRegistry begins a call;
-    // `tool-complete` fires when it returns. Distinct from `tool-end` which
-    // is emitted by core's runStreaming() — both flow through this stream so
-    // clients can pick whichever fits their UI (tool-end is per-step in the
-    // model loop, tool-complete is per-execution from the worker).
-    | 'tool-complete'
-    | 'iteration-start'
-    // v0.8.0 (#231): Hermes-style reasoning lifecycle. Emitted by the runtime
-    // SSE bridge once the orchestrator forwards `reasoning_*` chunks from the
-    // provider into the per-session event stream.
-    | 'reasoning-start'
-    | 'reasoning-delta'
-    | 'reasoning-end'
-    // v0.8.4 (#181): per-turn skill matching results from `matchSkillManifests`.
-    // Forwarded so the chat-view can render a "why this skill fired" chip row
-    // above the next assistant message.
-    | 'skill-matched'
-    | 'error'
-    | 'done';
-  content?: string;
-  toolName?: string;
-  toolCallId?: string;
-  input?: Record<string, unknown>;
-  // tool-end fields — match the wire format emitted by core (AgentLoop)
-  result?: string;
-  ok?: boolean;
-  durationMs?: number;
-  iteration?: number;
-  error?: string;
-  /** v0.8.0 (#231): tag name for `reasoning-start` / `reasoning-end`. */
-  reasoningTag?: string;
-  /** v0.8.1 (#242): args echoed by the ToolRegistry wrapper on `tool-start`. */
-  args?: unknown;
-  /** v0.8.1 (#242): ISO timestamp captured when the worker began the call. */
-  startedAt?: string;
-  /** v0.8.1 (#242): truncated tool output on `tool-complete`. */
-  output?: string;
-  /** v0.8.1 (#242): security-audit log id correlated with the tool call. */
-  auditId?: string;
-  /**
-   * v0.8.4 (#181): on `skill-matched`, the user query that matched and the
-   * full per-skill explanation (skillSlug, name, score, matchedTriggers,
-   * matchedTools, reasons). Forwarded as-is from the runtime EventBus.
-   */
-  matches?: unknown;
-  query?: string;
-}
+/**
+ * One chat stream frame. Mirrors the server's `ChatStreamFrame` (which core's
+ * AgentStreamEvent is type-checked against), so the client only handles
+ * frames the server actually sends.
+ */
+export type StreamEvent = ChatStreamFrame;
 
 export interface StreamCallbacks {
   onTextDelta: (content: string) => void;
+  /** Fires once per tool call (`input` comes from the model's tool call). */
   onToolStart: (toolName: string, toolCallId: string, input?: Record<string, unknown>) => void;
+  /** Completion for calls announced by the agent loop (`tool-end`). */
   onToolEnd: (toolCallId: string, output: string, success: boolean) => void;
   onIterationStart: (iteration: number) => void;
+  /** Fires exactly once per stream, after the last frame. */
   onDone: () => void;
   onError: (error: string) => void;
   /**
-   * v0.8.0 (#231): reasoning-block lifecycle. Optional — clients that don't
-   * render reasoning surfaces (legacy CLI, embeds) can omit them and the
-   * dispatcher silently drops the corresponding events.
+   * Completion for calls the loop did not announce itself (non-streaming
+   * providers, nested agents); paired with an earlier `onToolStart` that
+   * carried the same toolCallId. Clients that omit this fall back to
+   * `onToolEnd` so the card still completes.
    */
-  onReasoningStart?: (tag: string) => void;
-  onReasoningDelta?: (content: string) => void;
-  onReasoningEnd?: (tag: string) => void;
+  onToolComplete?: (toolCallId: string, ok: boolean, output?: string, durationMs?: number, error?: string) => void;
   /**
-   * v0.8.1 (#242): runtime tool-execution lifecycle bridged from the EventBus.
-   * Optional — existing clients that only consume core's `tool-start` /
-   * `tool-end` events keep working unchanged. `onToolStart` is invoked for
-   * BOTH the core `tool-start` (with `input`) and the runtime `tool-start`
-   * (with `args` echoed back from the worker); `onToolComplete` is the
-   * runtime-side counterpart and carries the durationMs, audit id, etc.
-   */
-  onToolComplete?: (toolCallId: string, ok: boolean, output?: string, durationMs?: number, auditId?: string, error?: string) => void;
-  /**
-   * v0.8.4 (#181): per-turn skill matching results. Optional — existing
-   * clients that don't render the chip row simply ignore this callback.
-   * `matches` is the raw runtime payload (array of
-   * `{ skillSlug, name, score, matchedTriggers, matchedTools, reasons }`).
+   * Per-turn skill matching results. `matches` is the runtime payload
+   * (`{ skillSlug, name, score, matchedTriggers, matchedTools, reasons }[]`).
    */
   onSkillMatched?: (matches: unknown, query?: string) => void;
 }
 
+export interface SseMessage {
+  event: string;
+  data: string;
+  id?: string;
+}
+
+/**
+ * Incremental SSE parser per the HTML spec: handles CRLF/CR/LF line endings,
+ * multi-line `data:` fields, comments, `event:`/`id:` fields and chunk
+ * boundaries anywhere (including inside a line).
+ */
+export class SseParser {
+  private buffer = '';
+  private dataLines: string[] = [];
+  private eventName = '';
+  private lastEventId: string | undefined;
+  private sawField = false;
+
+  constructor(private readonly onMessage: (message: SseMessage) => void) {}
+
+  push(chunk: string): void {
+    this.buffer += chunk;
+    let start = 0;
+    for (let i = 0; i < this.buffer.length; i++) {
+      const ch = this.buffer.charCodeAt(i);
+      if (ch !== 10 && ch !== 13) continue;
+      // A trailing CR may be the first half of CRLF; wait for more input.
+      if (ch === 13 && i === this.buffer.length - 1) break;
+      this.line(this.buffer.slice(start, i));
+      if (ch === 13 && this.buffer.charCodeAt(i + 1) === 10) i++;
+      start = i + 1;
+    }
+    this.buffer = this.buffer.slice(start);
+  }
+
+  /** Flush a final event that was not followed by a blank line. */
+  end(): void {
+    if (this.buffer.length > 0) {
+      this.line(this.buffer);
+      this.buffer = '';
+    }
+    this.line('');
+  }
+
+  private line(line: string): void {
+    if (line === '') {
+      if (this.sawField && this.dataLines.length > 0) {
+        this.onMessage({
+          event: this.eventName || 'message',
+          data: this.dataLines.join('\n'),
+          ...(this.lastEventId !== undefined ? { id: this.lastEventId } : {}),
+        });
+      }
+      this.dataLines = [];
+      this.eventName = '';
+      this.sawField = false;
+      return;
+    }
+    if (line.startsWith(':')) return;
+    const colon = line.indexOf(':');
+    const field = colon === -1 ? line : line.slice(0, colon);
+    let value = colon === -1 ? '' : line.slice(colon + 1);
+    if (value.startsWith(' ')) value = value.slice(1);
+    this.sawField = true;
+    switch (field) {
+      case 'data':
+        this.dataLines.push(value);
+        break;
+      case 'event':
+        this.eventName = value;
+        break;
+      case 'id':
+        if (!value.includes('\0')) this.lastEventId = value;
+        break;
+      default:
+        break;
+    }
+  }
+}
+
+/** Chat stream frame dispatcher with the single-terminal guarantee. */
+export const createStreamDispatcher = (callbacks: StreamCallbacks) => {
+  let finished = false;
+  const finish = (): void => {
+    if (finished) return;
+    finished = true;
+    callbacks.onDone();
+  };
+  const dispatch = (event: StreamEvent): void => {
+    if (finished) return;
+    switch (event.type) {
+      case 'text-delta':
+        callbacks.onTextDelta(event.content ?? '');
+        break;
+      case 'tool-start':
+        callbacks.onToolStart(event.toolName ?? 'unknown', event.toolCallId ?? '', event.input);
+        break;
+      case 'tool-end':
+        callbacks.onToolEnd(event.toolCallId ?? '', event.result ?? '', event.ok ?? true);
+        break;
+      case 'tool-complete':
+        if (callbacks.onToolComplete) {
+          callbacks.onToolComplete(event.toolCallId ?? '', event.ok ?? true, event.output, event.durationMs, event.error);
+        } else {
+          callbacks.onToolEnd(event.toolCallId ?? '', event.output ?? event.error ?? '', event.ok ?? true);
+        }
+        break;
+      case 'iteration-start':
+        callbacks.onIterationStart(event.iteration ?? 0);
+        break;
+      case 'iteration-end':
+        break;
+      case 'skill-matched':
+        callbacks.onSkillMatched?.(event.matches, event.query);
+        break;
+      case 'error':
+        callbacks.onError(event.error ?? 'Unknown error');
+        break;
+      case 'done':
+        finish();
+        break;
+    }
+  };
+  return {
+    /** Handle the `data` of one SSE message (a JSON frame or the `[DONE]` sentinel). */
+    handleData(data: string): void {
+      if (data.trim() === '[DONE]') {
+        finish();
+        return;
+      }
+      try {
+        dispatch(JSON.parse(data) as StreamEvent);
+      } catch {
+        // Skip malformed frames.
+      }
+    },
+    finish,
+    get finished() {
+      return finished;
+    },
+  };
+};
+
 /**
  * Send a message and stream the response via SSE.
- * Returns an AbortController to cancel the stream.
+ * Returns an AbortController to cancel the stream (which also aborts the
+ * server-side run).
  */
 export const streamMessage = (
   sessionId: string,
@@ -103,6 +194,7 @@ export const streamMessage = (
   callbacks: StreamCallbacks,
 ): AbortController => {
   const controller = new AbortController();
+  const dispatcher = createStreamDispatcher(callbacks);
 
   fetch(`${location.origin}/api/sessions/${sessionId}/stream`, {
     method: 'POST',
@@ -114,154 +206,55 @@ export const streamMessage = (
     body: JSON.stringify({ message }),
     signal: controller.signal,
   })
-    .then((response) => {
+    .then(async (response) => {
       if (!response.ok || !response.body) {
         callbacks.onError(`HTTP ${response.status}`);
         return;
       }
-
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
-      let buffer = '';
-
-      const pump = (): void => {
-        reader
-          .read()
-          .then(({ done, value }) => {
-            if (done) {
-              callbacks.onDone();
-              return;
-            }
-
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split('\n');
-            buffer = lines.pop() ?? '';
-
-            for (const line of lines) {
-              if (!line.startsWith('data: ')) continue;
-              const payload = line.slice(6).trim();
-              if (payload === '[DONE]') {
-                callbacks.onDone();
-                return;
-              }
-
-              try {
-                const event = JSON.parse(payload) as StreamEvent;
-                dispatchEvent(event, callbacks);
-              } catch {
-                // Skip malformed events
-              }
-            }
-
-            pump();
-          })
-          .catch((err: unknown) => {
-            if (err instanceof Error && err.name === 'AbortError') return;
-            callbacks.onError(err instanceof Error ? err.message : 'Stream error');
-          });
-      };
-
-      pump();
+      const parser = new SseParser((msg) => dispatcher.handleData(msg.data));
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        // Keep reading after `done`: the server finishes post-turn work
+        // before closing, and cancelling early would look like a hang-up.
+        parser.push(decoder.decode(value, { stream: true }));
+      }
+      parser.push(decoder.decode());
+      parser.end();
+      dispatcher.finish();
     })
     .catch((err: unknown) => {
       if (err instanceof Error && err.name === 'AbortError') return;
-      callbacks.onError(err instanceof Error ? err.message : 'Connection error');
+      if (dispatcher.finished) return;
+      callbacks.onError(err instanceof Error ? err.message : 'Stream error');
     });
 
   return controller;
 };
 
-const dispatchEvent = (event: StreamEvent, callbacks: StreamCallbacks): void => {
-  switch (event.type) {
-    case 'text-delta':
-      callbacks.onTextDelta(event.content ?? '');
-      break;
-    case 'tool-start':
-      callbacks.onToolStart(
-        event.toolName ?? 'unknown',
-        event.toolCallId ?? '',
-        // v0.8.1 (#242): runtime EventBus emits `args`; core runStreaming
-        // emits `input`. Forward whichever is populated so callers see the
-        // tool input regardless of which pipeline produced the event.
-        event.input ?? (event.args as Record<string, unknown> | undefined),
-      );
-      break;
-    case 'tool-end':
-      callbacks.onToolEnd(
-        event.toolCallId ?? '',
-        event.result ?? '',
-        event.ok ?? true,
-      );
-      break;
-    case 'tool-complete':
-      callbacks.onToolComplete?.(
-        event.toolCallId ?? '',
-        event.ok ?? true,
-        event.output,
-        event.durationMs,
-        event.auditId,
-        event.error,
-      );
-      break;
-    case 'iteration-start':
-      callbacks.onIterationStart(event.iteration ?? 0);
-      break;
-    case 'reasoning-start':
-      callbacks.onReasoningStart?.(event.reasoningTag ?? 'reasoning');
-      break;
-    case 'reasoning-delta':
-      callbacks.onReasoningDelta?.(event.content ?? '');
-      break;
-    case 'reasoning-end':
-      callbacks.onReasoningEnd?.(event.reasoningTag ?? 'reasoning');
-      break;
-    case 'skill-matched':
-      callbacks.onSkillMatched?.(event.matches, event.query);
-      break;
-    case 'error':
-      callbacks.onError(event.error ?? 'Unknown error');
-      break;
-    case 'done':
-      callbacks.onDone();
-      break;
-  }
-};
-
 /**
- * Connect to the global SSE event stream for real-time updates.
- * Returns a cleanup function to close the connection.
+ * Global event stream in envelope mode: every frame is an unnamed `data:`
+ * envelope, so `onmessage` sees all events (named events would need one
+ * listener per type). EventSource reconnects on its own and sends
+ * Last-Event-ID, which the server uses to replay what was missed.
  */
-export const connectEventStream = (callbacks: {
-  onHeartbeat?: (data: { sessions?: number }) => void;
-  onStatus?: (data: { type: string }) => void;
+export const connectRealtimeEventStream = (options: {
+  since?: number;
+  onFrame: (data: string) => void;
   onOpen?: () => void;
   onError?: () => void;
 }): (() => void) => {
   // EventSource sends cookies on same-origin by default — no need to put the
   // token in the URL (which would leak it to access logs / referer headers).
-  const source = new EventSource(`${location.origin}/api/events`, { withCredentials: true });
-
-  source.onopen = () => {
-    callbacks.onOpen?.();
+  const query = options.since !== undefined && options.since > 0 ? `&since=${options.since}` : '';
+  const origin = typeof location !== 'undefined' && location.origin ? location.origin : '';
+  const source = new EventSource(`${origin}/api/events?v=1${query}`, { withCredentials: true });
+  source.onopen = () => options.onOpen?.();
+  source.onmessage = (event: MessageEvent) => {
+    if (typeof event.data === 'string') options.onFrame(event.data);
   };
-
-  source.addEventListener('heartbeat', (e) => {
-    try {
-      const data = JSON.parse((e as MessageEvent).data);
-      callbacks.onHeartbeat?.(data);
-    } catch { /* ignore */ }
-  });
-
-  source.addEventListener('status', (e) => {
-    try {
-      const data = JSON.parse((e as MessageEvent).data);
-      callbacks.onStatus?.(data);
-    } catch { /* ignore */ }
-  });
-
-  source.onerror = () => {
-    callbacks.onError?.();
-  };
-
+  source.onerror = () => options.onError?.();
   return () => source.close();
 };

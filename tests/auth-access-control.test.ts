@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { evaluateCsrf } from '../packages/shared/src/index.js';
-import { createNodeRuntime } from '../packages/runtime-node/src/index.js';
+import { createNodeRuntime, markNodeUpgrade, takeNodeUpgradeDecision } from '../packages/runtime-node/src/index.js';
 import { analyzeRequestNetwork, narrowCallerScope, isOwnerOnlyRoute } from '../packages/runtime-node/src/auth/index.js';
 
 const ENV_KEYS = ['CROWCLAW_DASHBOARD_TOKEN', 'CROWCLAW_ALLOWED_ORIGINS', 'CROWCLAW_SESSION_SECRET'];
@@ -292,21 +292,13 @@ describe('embedded MCP owner gating follows the resolved identity', () => {
 });
 
 describe('WebSocket auth', () => {
-  function stubWebSocketPair(): void {
-    class FakeSocket {
-      accept(): void {}
-      addEventListener(): void {}
-      send(): void {}
-      close(): void {}
-    }
-    vi.stubGlobal('WebSocketPair', class { 0 = new FakeSocket(); 1 = new FakeSocket(); });
-  }
-
+  // Exercises the Node host path: the route handler authorizes the upgrade
+  // and records the decision; the host would then finish the handshake.
   async function upgrade(runtime: Runtime, headers: Record<string, string>): Promise<{ status: number; privileged: boolean | undefined }> {
-    stubWebSocketPair();
-    const spy = vi.spyOn(runtime.wsManager, 'addConnection').mockReturnValue(true);
-    const res = await runtime.fetch(new Request('http://localhost:3117/ws', { headers: { upgrade: 'websocket', ...headers } }));
-    return { status: res.status, privileged: spy.mock.calls[0]?.[1] as boolean | undefined };
+    const request = new Request('http://localhost:3117/ws', { headers: { upgrade: 'websocket', ...headers } });
+    markNodeUpgrade(request);
+    const res = await runtime.fetch(request);
+    return { status: res.status, privileged: takeNodeUpgradeDecision(request)?.privileged };
   }
 
   it('privileged for owner/operator sessions, not for viewers', async () => {

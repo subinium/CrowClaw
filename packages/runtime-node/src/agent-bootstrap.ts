@@ -401,9 +401,14 @@ export function createAgentBootstrap(ctx: AgentBootstrapContext) {
         return registry.get(name);
       },
       async execute(name: string, input: Record<string, unknown>, context: ToolExecutionContext): Promise<ToolExecutionResult> {
-        const callId = (typeof crypto !== 'undefined' && typeof (crypto as { randomUUID?: () => string }).randomUUID === 'function')
-          ? (crypto as { randomUUID: () => string }).randomUUID()
-          : `call-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        // Prefer the provider's toolCallId when the loop supplies one so bus
+        // events correlate 1:1 with the loop's own tool-start/tool-end frames.
+        const providedCallId = (context as { toolCallId?: unknown }).toolCallId;
+        const callId = typeof providedCallId === 'string' && providedCallId.length > 0
+          ? providedCallId
+          : (typeof crypto !== 'undefined' && typeof (crypto as { randomUUID?: () => string }).randomUUID === 'function')
+            ? (crypto as { randomUUID: () => string }).randomUUID()
+            : `call-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
         const sessionId = (context as { sessionId?: string }).sessionId;
         const startedAt = performance.now();
         ctx.eventBus.emit('tool:start', {

@@ -252,7 +252,9 @@ export default {
           detail: env.OPENAI_API_KEY ? (env.OPENAI_MODEL ?? 'gpt-4.1-mini') : 'OPENAI_API_KEY is not configured',
         },
         chat: { status: env.OPENAI_API_KEY ? 'live' : 'disconnected' },
-        streaming: { status: 'live' },
+        // No realtime transport on Workers yet: /api/events and /ws are not
+        // served and chat replies arrive as one response.
+        streaming: { status: 'disconnected', detail: 'Not available on Workers: no /api/events, /ws or chat streaming' },
         tools: { status: 'live', detail: 'Worker-safe tools' },
         memory: { status: 'live', detail: 'D1-backed' },
         skills: { status: 'live' },

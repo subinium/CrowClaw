@@ -4,7 +4,7 @@ import { readFile, writeFile, mkdir, access, constants, appendFile, copyFile, re
 import { existsSync, readFileSync, writeFileSync, appendFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
-import { resolveTailnetBindHost, runTailnetCommand, runTailnetDoctorChecks } from './commands/tailnet.js';
+import { resolveTailnetBindHost, resolveTailnetBindHostAsync, runTailnetCommand, runTailnetDoctorChecks } from './commands/tailnet.js';
 import type { TailnetDoctorOptions } from './commands/tailnet.js';
 import type { NodeRuntimeOptions } from '@crowclaw/runtime-node';
 // Type-only: the gateway barrel is loaded on demand in autoStartGateway().
@@ -179,6 +179,8 @@ export interface ParsedCliCommand {
   sessionId?: string;
   continueSession?: boolean;
   port?: number;
+  /** `serve --host`: interface to bind (default 127.0.0.1). */
+  host?: string;
   noOnboarding?: boolean;
   noResume?: boolean;
   gatewaySubcommand?: string;
@@ -852,16 +854,20 @@ export function parseCliArgs(argv: string[]): ParsedCliCommand {
     };
   }
 
-  // serve — supports --port
+  // serve — supports --port and --host
   if (first === 'serve') {
     let port: number | undefined;
+    let host: string | undefined;
     for (let i = 0; i < rest.length; i += 1) {
       if (rest[i] === '--port' && rest[i + 1] !== undefined) {
         port = parseInt(rest[i + 1]!, 10);
         i += 1;
+      } else if (rest[i] === '--host' && rest[i + 1] !== undefined) {
+        host = rest[i + 1]!.trim() || undefined;
+        i += 1;
       }
     }
-    return { command: 'serve', port, noOnboarding, noResume };
+    return { command: 'serve', port, ...(host ? { host } : {}), noOnboarding, noResume };
   }
 
   // chat subcommand or -q flag at top level
@@ -966,6 +972,7 @@ export function renderCliHelp(): string {
     '  --no-onboarding     Skip first-run wizard',
     '  --no-resume         Disable startup auto-resume from in-progress checkpoints',
     '  --port N            Server port (default: 3117)',
+    '  --host ADDR         Bind address for serve (default: 127.0.0.1; env CROWCLAW_HOST)',
     '',
     'Session actions (REST):',
     '  POST /api/sessions/<id>/stop      Abort an active session (200 stopped, 202 pending)',
@@ -3674,61 +3681,24 @@ export async function startRepl(options: ReplOptions = {}): Promise<void> {
   rl.close();
 }
 
-export async function runServe(options: CliRunOptions & { port?: number } = {}): Promise<void> {
+export async function runServe(options: CliRunOptions & { port?: number; host?: string } = {}): Promise<void> {
   const port = options.port ?? 3117;
-  const bindPlan = resolveTailnetBindHost({
+  // Plain HOST is deliberately ignored: shells commonly export it as the
+  // machine name, which would silently bind a LAN address.
+  const requestedHost = options.host?.trim() || process.env.CROWCLAW_HOST?.trim() || undefined;
+  const bindPlan = await resolveTailnetBindHostAsync({
     fallbackHost: options.runtimeOptions?.hostname,
   });
-  const runtimeOptions = bindPlan.hostname
-    ? { ...(options.runtimeOptions ?? {}), hostname: bindPlan.hostname }
-    : options.runtimeOptions;
+  if (bindPlan.fatal) {
+    // CROWCLAW_TAILNET_STRICT=1: refuse to start rather than bind loopback.
+    throw new Error(bindPlan.warning ?? 'CROWCLAW_TAILNET_STRICT=1 and no tailnet address could be resolved');
+  }
+  // Never fall through to "all interfaces": the runtime's localhost carve-outs
+  // must describe the address we actually bind.
+  const bindHost = bindPlan.hostname ?? requestedHost ?? '127.0.0.1';
+  const runtimeOptions: NodeRuntimeOptions = { ...(options.runtimeOptions ?? {}), hostname: bindHost };
   const runtime = options.runtime ?? await lazyCreateRuntime(runtimeOptions);
-
-  // Start an HTTP server that delegates to the runtime fetch handler
-  const { createServer } = await import('node:http');
-  const server = createServer(async (req, res) => {
-    try {
-      const url = new URL(req.url ?? '/', `http://localhost:${port}`);
-      const headers = new Headers();
-      for (const [key, value] of Object.entries(req.headers)) {
-        if (typeof value === 'string') headers.set(key, value);
-        else if (Array.isArray(value)) headers.set(key, value.join(', '));
-      }
-      // Pass the raw socket remote address into the runtime so the trusted-proxy
-      // check in getClientIp() can compare against CROWCLAW_TRUSTED_PROXIES.
-      // Strip any client-supplied value first — otherwise a caller could send
-      // `x-crowclaw-remote-addr: 127.0.0.1` to spoof it.
-      headers.delete('x-crowclaw-remote-addr');
-      if (req.socket?.remoteAddress) {
-        headers.set('x-crowclaw-remote-addr', req.socket.remoteAddress);
-      }
-
-      const bodyChunks: Buffer[] = [];
-      for await (const chunk of req) {
-        bodyChunks.push(chunk as Buffer);
-      }
-      const body = bodyChunks.length > 0 ? Buffer.concat(bodyChunks) : undefined;
-
-      const request = new Request(url.toString(), {
-        method: req.method ?? 'GET',
-        headers,
-        body: body && req.method !== 'GET' && req.method !== 'HEAD' ? body : undefined,
-      });
-
-      const response = await runtime.fetch(request);
-      // Object.fromEntries keeps only the last Set-Cookie; auth responses can
-      // carry several (clear legacy cookie + new session), so pass them as an array.
-      const outHeaders: Record<string, string | string[]> = Object.fromEntries(response.headers.entries());
-      const setCookies = response.headers.getSetCookie();
-      if (setCookies.length > 0) outHeaders['set-cookie'] = setCookies;
-      res.writeHead(response.status, outHeaders);
-      const responseBody = await response.arrayBuffer();
-      res.end(Buffer.from(responseBody));
-    } catch (error: unknown) {
-      res.writeHead(500, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
-    }
-  });
+  const { serveNode, closeOnSignals } = await import('@crowclaw/runtime-node');
 
   // Auto-start gateway alongside serve
   const gatewayStatuses = await autoStartGateway(async (msg) => {
@@ -3737,82 +3707,30 @@ export async function runServe(options: CliRunOptions & { port?: number } = {}):
     return createCliGatewayDispatcher(runtime, { buildRequest: cliRequest })(msg);
   });
 
-  const onListening = () => {
-    const displayHost = bindPlan.hostname ?? 'localhost';
-    if (bindPlan.warning) stdout.write(`[network] ${bindPlan.warning}\n`);
-    if (bindPlan.source === 'tailscale' && bindPlan.hostname) {
-      stdout.write(`[network] Bound to Tailscale address ${bindPlan.hostname}\n`);
-    }
-    stdout.write(`CrowClaw server running at http://${displayHost}:${port}\n`);
-    stdout.write(`Dashboard at http://${displayHost}:${port}/dashboard\n`);
-    for (const gs of gatewayStatuses) {
-      if (gs.connected) {
-        const name = gs.botName ? `${gs.platform} (${gs.botName})` : gs.platform;
-        stdout.write(`Gateway: ${name} \x1b[32m\u2713\x1b[0m listening\n`);
-      } else if (gs.error && gs.error !== 'disabled') {
-        stdout.write(`Gateway: ${gs.platform} \x1b[31m\u2717\x1b[0m ${gs.error}\n`);
-      }
-    }
-    stdout.write('Press Ctrl+C to stop.\n');
-  };
-  if (bindPlan.hostname) {
-    server.listen(port, bindPlan.hostname, onListening);
-  } else {
-    server.listen(port, onListening);
+  const host = await serveNode(runtime, { port, hostname: bindHost });
+  const displayHost = bindHost.includes(':') ? `[${bindHost}]` : bindHost;
+  if (bindPlan.warning) stdout.write(`[network] ${bindPlan.warning}\n`);
+  if (bindPlan.source === 'tailscale' && bindPlan.hostname) {
+    stdout.write(`[network] Bound to Tailscale address ${bindPlan.hostname}\n`);
   }
-
-  // Track in-flight requests for graceful drain
-  let inFlight = 0;
-  const origListeners = server.listeners('request') as Array<(...args: unknown[]) => void>;
-  server.removeAllListeners('request');
-  for (const listener of origListeners) {
-    server.on('request', (req: unknown, res: unknown) => {
-      inFlight++;
-      const httpRes = res as import('node:http').ServerResponse;
-      httpRes.on('close', () => { inFlight--; });
-      listener(req, res);
-    });
+  stdout.write(`CrowClaw server running at http://${displayHost}:${host.port}\n`);
+  stdout.write(`Dashboard at http://${displayHost}:${host.port}/dashboard\n`);
+  for (const gs of gatewayStatuses) {
+    if (gs.connected) {
+      const name = gs.botName ? `${gs.platform} (${gs.botName})` : gs.platform;
+      stdout.write(`Gateway: ${name} \x1b[32m\u2713\x1b[0m listening\n`);
+    } else if (gs.error && gs.error !== 'disabled') {
+      stdout.write(`Gateway: ${gs.platform} \x1b[31m\u2717\x1b[0m ${gs.error}\n`);
+    }
   }
+  stdout.write('Press Ctrl+C to stop.\n');
 
-  // Keep process alive
-  await new Promise<void>((resolve) => {
-    let shuttingDown = false;
-
-    const shutdown = async (signal: string): Promise<void> => {
-      if (shuttingDown) return;
-      shuttingDown = true;
-      stdout.write(`\n[shutdown] ${signal} received, draining ${inFlight} in-flight request(s)...\n`);
-
-      void stopGatewayRunner();
-
-      // #150: stop runtime-owned background work (ws heartbeats, timers) so
-      // the process can actually exit instead of hanging on the event loop.
-      // Failures here are non-fatal — log and continue with server.close.
-      if (typeof runtime.close === 'function') {
-        try {
-          await runtime.close();
-        } catch (closeError: unknown) {
-          const msg = closeError instanceof Error ? closeError.message : String(closeError);
-          stdout.write(`[shutdown] runtime.close() failed: ${msg}\n`);
-        }
-      }
-
-      server.close(() => {
-        stdout.write('[shutdown] Server closed gracefully.\n');
-        resolve();
-      });
-
-      // Force exit after 10 seconds if drain stalls
-      const forceTimer = setTimeout(() => {
-        stdout.write(`[shutdown] Force exit after 10s timeout (${inFlight} request(s) still in-flight).\n`);
-        resolve();
-      }, 10_000);
-      // Don't let the timer keep the process alive if everything else finishes
-      forceTimer.unref();
-    };
-
-    process.on('SIGINT', () => { void shutdown('SIGINT'); });
-    process.on('SIGTERM', () => { void shutdown('SIGTERM'); });
+  // Graceful drain: stop gateways, close sockets with 1001, end SSE streams
+  // via runtime shutdown, wait for in-flight requests (10 s cap).
+  await closeOnSignals(host, {
+    timeoutMs: 10_000,
+    log: (message) => stdout.write(`${message}\n`),
+    beforeClose: () => { void stopGatewayRunner(); },
   });
 }
 
@@ -3874,7 +3792,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
 
     case 'serve':
       await applyConfigToEnv(argv);
-      await runServe({ port: parsed.port, runtimeOptions });
+      await runServe({ port: parsed.port, host: parsed.host, runtimeOptions });
       return;
 
     case 'gateway': {

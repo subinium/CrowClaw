@@ -28,6 +28,10 @@
     "./tailscale": {
       "types": "./src/tailscale.ts",
       "import": "./dist/tailscale.js"
+    },
+    "./node-host": {
+      "types": "./src/node-host.ts",
+      "import": "./dist/node-host.js"
     }
   },
   "files": [
@@ -52,7 +56,11 @@
     "@crowclaw/storage": "0.9.0",
     "@crowclaw/tools": "0.9.0",
     "@crowclaw/web": "0.9.0",
-    "@crowclaw/workspace": "0.9.0"
+    "@crowclaw/workspace": "0.9.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.1"
   },
   "peerDependencies": {
     "@opentelemetry/api": "^1.9.0"

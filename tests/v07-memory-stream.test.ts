@@ -29,8 +29,9 @@ const COMPONENTS_INDEX_SRC = readFileSync(
   path.join(REPO_ROOT, 'packages/web/ui/src/components/index.ts'),
   'utf-8',
 );
+// RuntimeEventType is derived from the shared kernel's Topics map.
 const EVENT_BUS_SRC = readFileSync(
-  path.join(REPO_ROOT, 'packages/runtime-node/src/event-bus.ts'),
+  path.join(REPO_ROOT, 'packages/shared/src/kernel.ts'),
   'utf-8',
 );
 

@@ -880,8 +880,8 @@ export class CrowClawApp extends LitElement {
   @state() private demoMode = false;
   /**
    * True once the WS transport has given up and the SSE fallback is
-   * carrying heartbeats only. Surfaces the persistent banner with a
-   * reconnect button (issue #141). Cleared on a successful WS open.
+   * carrying events. Surfaces the persistent banner with a reconnect
+   * button (issue #141). Cleared on a successful WS open.
    */
   @state() private transportFallback = false;
   /**
@@ -1283,10 +1283,11 @@ export class CrowClawApp extends LitElement {
           const data = event.data;
           if (typeof data.sessions === 'number') this.sessionCount = data.sessions;
           if (typeof data.subscribers === 'number') this.subscriberCount = data.subscribers;
-          // Issue #145 (web side): runtime emits droppedSinceLast on the
-          // heartbeat when its WS broadcast queue overflows. Surface the
-          // count via a transient banner — auto-dismissing keeps the UI
-          // calm during a single hiccup but still calls out persistent loss.
+          // Issue #145 (web side): the heartbeat reports frames this client
+          // lost to backpressure since the previous heartbeat (the client
+          // also refetches via `crowclaw:resync`). Surface the count via a
+          // transient banner — auto-dismissing keeps the UI calm during a
+          // single hiccup but still calls out persistent loss.
           const dropped = typeof data.droppedSinceLast === 'number' ? data.droppedSinceLast : 0;
           if (dropped > 0) {
             this.droppedFrames = dropped;
@@ -1351,8 +1352,12 @@ export class CrowClawApp extends LitElement {
         this.connectionStatus = 'connected';
         // Determine transport: if WsClient.isConnected(), it is WS; otherwise SSE fallback
         this.transportType = this._wsClient?.isConnected() ? 'WS' : 'SSE';
-        // A successful WS open clears the fallback banner.
+        // A successful WS open (manual reconnect or the background probe
+        // that runs while on SSE) clears the fallback banner.
         if (this._wsClient?.isConnected()) {
+          if (this.transportFallback) {
+            document.dispatchEvent(new CustomEvent('crowclaw:transport-fallback', { detail: { active: false } }));
+          }
           this.transportFallback = false;
         }
       },
@@ -1365,7 +1370,7 @@ export class CrowClawApp extends LitElement {
       onFallback: () => {
         this.transportType = 'SSE';
         this.transportFallback = true;
-        // Tell chat-view to switch to non-streaming mode for new sends.
+        // Informational: SSE carries the same events; chat keeps streaming.
         document.dispatchEvent(new CustomEvent('crowclaw:transport-fallback', { detail: { active: true } }));
       },
       onReconnect: () => {

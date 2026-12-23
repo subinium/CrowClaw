@@ -111,6 +111,30 @@ export {
 export { FeedbackLedger, GatewayDebouncer } from './runtime-support.js';
 export type { FeedbackEntry, NodeRuntimeOptions, SseSubscriber } from './runtime-support.js';
 export * from './tailscale.js';
+export { EventBus, type EventBusOptions, type RuntimeEvent, type RuntimeEventType } from './event-bus.js';
+export {
+  WS_CLOSE,
+  WebSocketManager,
+  acceptNodeUpgrade,
+  isNodeUpgrade,
+  isWebSocketOriginAllowed,
+  markNodeUpgrade,
+  resolveAllowedOrigins,
+  takeNodeUpgradeDecision,
+  type NodeUpgradeDecision,
+  type WebSocketManagerOptions,
+  type WsSocketLike,
+} from './websocket.js';
+export { createChatStreamResponse, createEventStreamResponse, ToolFrameCorrelator } from './realtime-sse.js';
+export {
+  DEFAULT_MAX_BODY_BYTES,
+  closeOnSignals,
+  resolveMaxBodyBytes,
+  serveNode,
+  type NodeHostHandle,
+  type NodeHostRuntime,
+  type ServeNodeOptions,
+} from './node-host.js';
 
 export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
   const store = options.sessionStore ?? new InMemorySessionStore();
@@ -217,7 +241,7 @@ export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
   // filter, cross-platform allowlist) onto the runtime event bus so the
   // dashboard + observability bridges see denials.
   setAclEventSink((event) => {
-    eventBus.emit('gateway:acl_denied', event as unknown as Record<string, unknown>);
+    eventBus.emit('gateway:acl_denied', { ...event });
   });
   let lastHeartbeatAt: string | null = null;
   const unsubscribeRuntimeTelemetryMetrics = eventBus.subscribe((event) => {
@@ -233,18 +257,27 @@ export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
     }
   });
   const sessionController = new SessionController(eventBus);
-  const wsManager = new WebSocketManager();
-  wsManager.setStatsProvider(() => ({
-    sessions: (store as unknown as { size?: number }).size ?? 0,
-    subscribers: eventBus.subscriberCount,
-  }));
-  wsManager.start(eventBus);
-  wsManager.onAbort((sid) => sessionController.abort(sid));
 
   // #41: track every open SSE subscriber so SIGTERM drain can flush them in
   //      one pass instead of waiting for each `request.signal` to fire (which
   //      doesn't reliably happen on abrupt server shutdown).
   const sseSubscribers = new Set<SseSubscriber>();
+
+  const wsManager = new WebSocketManager();
+  wsManager.setLogger(log);
+  // Heartbeat reports real transport clients (WS + SSE), not bus listeners.
+  wsManager.setStatsProvider(() => ({
+    sessions: (store as unknown as { size?: number }).size ?? 0,
+    sseSubscribers: sseSubscribers.size,
+  }));
+  // The configured public URL is a legitimate browser origin for /ws even
+  // when a proxy rewrites Host; CROWCLAW_ALLOWED_ORIGINS adds more.
+  wsManager.setOriginAllowlistProvider(() => {
+    const configured = configStore.getPublicUrl();
+    return configured ? [configured] : [];
+  });
+  wsManager.start(eventBus);
+  wsManager.onAbort((sid) => sessionController.abort(sid));
 
   // #42: track in-flight `learning.autoCapture` promises so SIGTERM drain can
   //      await them (with a 5s cap) instead of dropping skill captures on

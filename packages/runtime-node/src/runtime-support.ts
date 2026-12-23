@@ -10,6 +10,7 @@ import type { ToolRegistry } from '@crowclaw/tools';
 import type { WorkspaceStore } from '@crowclaw/workspace';
 import type { BridgeProcessRecord } from './bridge-process.js';
 import type { CodeBridgeSession } from './bridge-state.js';
+import { formatSseFrame as formatKernelSseFrame } from '@crowclaw/shared/kernel';
 
 export function normalizeRequestLocale(value: unknown): SupportedLocale | undefined {
   if (value === 'ko' || value === 'en') return value;
@@ -767,12 +768,10 @@ export interface SseSubscriber {
 }
 
 /**
- * Pre-serialize a single SSE event frame (#49). The previous SSE handler
- * called `JSON.stringify(data)` once per subscriber per event — for N
- * subscribers and M events that's N×M serializations. With this helper the
- * frame is built once at emit time and the same string is enqueued into
- * every subscriber's controller.
+ * Pre-serialize a single named SSE frame (#49) so one string can be enqueued
+ * into every subscriber. Delegates to the kernel helper, which also accepts
+ * an `id` for Last-Event-ID resumption and strips newlines from the name.
  */
-export function formatSseFrame(event: string, payload: unknown): string {
-  return `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
+export function formatSseFrame(event: string, payload: unknown, id?: number | string): string {
+  return formatKernelSseFrame(event, payload, id);
 }

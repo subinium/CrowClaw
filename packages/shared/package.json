@@ -25,6 +25,10 @@
     "./node": {
       "types": "./src/node.ts",
       "import": "./dist/node.js"
+    },
+    "./kernel": {
+      "types": "./src/kernel.ts",
+      "import": "./dist/kernel.js"
     }
   },
   "files": [

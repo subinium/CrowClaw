@@ -55,6 +55,7 @@ export class SessionController {
       sessionId,
       action: 'registered',
     });
+    this.eventBus?.emit('session:active_changed', { sessionId, active: true, status: 'running' });
 
     return abortController;
   }
@@ -67,6 +68,7 @@ export class SessionController {
       sessionId,
       action: 'unregistered',
     });
+    this.eventBus?.emit('session:active_changed', { sessionId, active: false, status: 'idle' });
   }
 
   // -- Queries -------------------------------------------------------------
@@ -84,11 +86,17 @@ export class SessionController {
   // -- Abort ---------------------------------------------------------------
 
   /** Signal abort for a running session. Returns `{ aborted: true }` on
-   *  success, or `{ aborted: false, reason }` if the session is not active. */
-  abort(sessionId: string): { aborted: boolean; reason?: string } {
+   *  success, or `{ aborted: false, reason }` if the session is not active.
+   *  `reason` is surfaced on `session:aborted` (e.g. `client_disconnected`). */
+  abort(sessionId: string, reason?: string): { aborted: boolean; reason?: string } {
     const entry = this.activeSessions.get(sessionId);
     if (!entry) {
       return { aborted: false, reason: 'Session is not active' };
+    }
+    // A second abort for the same run would re-announce an abort that is
+    // already in progress.
+    if (entry.status === 'aborting') {
+      return { aborted: true };
     }
 
     entry.abortController.abort();
@@ -98,6 +106,8 @@ export class SessionController {
       sessionId,
       action: 'aborted',
     });
+    this.eventBus?.emit('session:aborted', { sessionId, ...(reason ? { reason } : {}) });
+    this.eventBus?.emit('session:active_changed', { sessionId, active: true, status: 'aborting' });
 
     return { aborted: true };
   }
@@ -179,6 +189,11 @@ export class SessionController {
       originalMessageCount,
       compactedMessageCount: compacted.length,
     });
+    this.eventBus?.emit('session:compacted', {
+      sessionId: session.sessionId,
+      beforeMessageCount: originalMessageCount,
+      afterMessageCount: compacted.length,
+    });
 
     return {
       originalMessageCount,
@@ -211,6 +226,7 @@ export class SessionController {
       action: 'steered',
       directive,
     });
+    this.eventBus?.emit('session:steered', { sessionId: session.sessionId, directive });
 
     return {
       sessionId: session.sessionId,
