@@ -403,7 +403,7 @@ export function createAgentBootstrap(ctx: AgentBootstrapContext) {
       async execute(name: string, input: Record<string, unknown>, context: ToolExecutionContext): Promise<ToolExecutionResult> {
         // Prefer the provider's toolCallId when the loop supplies one so bus
         // events correlate 1:1 with the loop's own tool-start/tool-end frames.
-        const providedCallId = (context as { toolCallId?: unknown }).toolCallId;
+        const providedCallId = context.toolCallId;
         const callId = typeof providedCallId === 'string' && providedCallId.length > 0
           ? providedCallId
           : (typeof crypto !== 'undefined' && typeof (crypto as { randomUUID?: () => string }).randomUUID === 'function')

@@ -85,6 +85,12 @@ export interface ToolExecutionContext {
   /** Env passed to tools. Use sanitizeEnv() to strip sensitive vars before passing. */
   env?: unknown;
   signal?: AbortSignal;
+  /**
+   * Provider-assigned id of the tool call being executed, when the loop has
+   * one. Lets instrumentation correlate its own events with the loop's
+   * `tool-start` / `tool-end` stream frames exactly.
+   */
+  toolCallId?: string;
 }
 
 export function normalizeDelegateDepth(delegateDepth: unknown): number {
@@ -3009,6 +3015,7 @@ export class AgentLoop {
               workspaceId: session.workspaceId,
               delegateDepth: normalizeDelegateDepth(input.delegateDepth),
               signal,
+              toolCallId,
             };
             let toolResult = await this.tools.execute(tc.name, tc.input, context);
 
