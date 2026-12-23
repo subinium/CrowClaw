@@ -86,6 +86,7 @@ import { listToolsetPresets } from '@crowclaw/tools';
 import { createScheduledAgentJob } from '@crowclaw/scheduler';
 import { pruneDeadBridgeProcesses } from './bridge-process.js';
 import { handleCodeBridgeRoutes } from './bridge-routes.js';
+import { serveDashboardHtml } from './dashboard-asset.js';
 import { pruneStaleBridgeSessions } from './bridge-state.js';
 import { ensureBrowserSession, pruneStaleBrowserSessions, recordBrowserNavigation } from './browser-state.js';
 import { generateConfigSchema, validateConfigUpdate, diffConfigs } from './config-schema.js';
@@ -393,50 +394,9 @@ export function generateNonce(): string {
   return randomBytes(16).toString('base64');
 }
 
-export function injectScriptNonce(html: string, nonce: string): string {
-  const out: string[] = [];
-  let i = 0;
-  while (i < html.length) {
-    const next = html.indexOf('<script', i);
-    if (next === -1) {
-      out.push(html.slice(i));
-      break;
-    }
-    out.push(html.slice(i, next));
-    const afterScript = next + '<script'.length;
-    const nextChar = html[afterScript];
-    if (nextChar !== ' ' && nextChar !== '>' && nextChar !== '\t' && nextChar !== '\n' && nextChar !== '/') {
-      out.push(html.slice(next, afterScript));
-      i = afterScript;
-      continue;
-    }
-    const tagEnd = html.indexOf('>', afterScript);
-    if (tagEnd === -1) {
-      out.push(html.slice(next));
-      break;
-    }
-    const attrs = html.slice(afterScript, tagEnd);
-    if (/\bsrc\s*=/.test(attrs)) {
-      out.push(html.slice(next, tagEnd + 1));
-    } else {
-      out.push(`<script nonce="${nonce}"${attrs}>`);
-    }
-    i = tagEnd + 1;
-  }
-  return out.join('');
-}
-
-export function dashboardCSP(nonce: string): string {
-  return [
-    `default-src 'self'`,
-    `script-src 'nonce-${nonce}' https://cdnjs.cloudflare.com`,
-    `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com`,
-    `style-src-elem 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com`,
-    `font-src 'self' data: https://fonts.gstatic.com`,
-    `img-src 'self' data:`,
-    `connect-src 'self' ws: wss:`,
-  ].join('; ');
-}
+// v0.10.0: the dashboard CSP pins sha256 hashes of the inline scripts instead
+// of a per-request nonce; see ./dashboard-asset.ts.
+export { dashboardCSP } from './dashboard-asset.js';
 
 const DANGEROUS_ROUTES = [
   '/api/terminal/',
@@ -1106,17 +1066,8 @@ export function createRuntimeRouteHandler(ctx: RuntimeRouteHandlerContext): (req
       // Dashboard — serve web UI at root and /dashboard
       if (request.method === 'GET' && (url.pathname === '/' || url.pathname === '/dashboard')) {
         const { DASHBOARD_HTML } = await import('@crowclaw/web');
-        const nonce = generateNonce();
-        // Inject nonce via a tag-aware walker (not regex — see comment on
-        // injectScriptNonce for the edge cases it handles).
-        const nonceHtml = injectScriptNonce(DASHBOARD_HTML, nonce);
-        return new Response(nonceHtml, {
-          headers: {
-            'content-type': 'text/html; charset=utf-8',
-            'Content-Security-Policy': dashboardCSP(nonce),
-            ...SECURITY_HEADERS_BASE,
-          },
-        });
+        // Static body: hash-based CSP, strong ETag, cached br/gzip variants.
+        return serveDashboardHtml(request, DASHBOARD_HTML, SECURITY_HEADERS_BASE);
       }
 
       // Static assets from docs/ (logo, etc.)
