@@ -15,10 +15,12 @@
     { "path": "../memory" },
     { "path": "../plugins" },
     { "path": "../providers" },
+    { "path": "../sandbox-executor" },
     { "path": "../scheduler" },
     { "path": "../shared" },
     { "path": "../storage" },
     { "path": "../tools" },
+    { "path": "../web" },
     { "path": "../workspace" }
   ],
   "include": [

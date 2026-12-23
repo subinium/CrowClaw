@@ -17,7 +17,11 @@
     "dist"
   ],
   "dependencies": {
-    "@crowclaw/learning": "0.9.0"
+    "@crowclaw/core": "0.9.0",
+    "@crowclaw/gateway": "0.9.0",
+    "@crowclaw/learning": "0.9.0",
+    "@crowclaw/mcp": "0.9.0",
+    "@crowclaw/runtime-node": "0.9.0"
   },
   "publishConfig": {
     "access": "public"
