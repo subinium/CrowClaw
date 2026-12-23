@@ -1762,6 +1762,14 @@ export interface GatewaySendResult {
   messageId?: string;
   error?: string;
   raw?: unknown;
+  /**
+   * `false` when retrying the whole send would duplicate content the
+   * recipient already received (e.g. a split message whose later chunk
+   * failed). Retry wrappers must stop instead of re-sending from the start.
+   */
+  retryable?: boolean;
+  /** For split messages: how many chunks were delivered before a failure. */
+  deliveredChunks?: number;
 }
 
 /**
@@ -1820,18 +1828,53 @@ export async function sendTelegramMessage(
   const chunks = shouldSplit ? splitTelegramMessage(text) : [text];
 
   let lastResult: GatewaySendResult = { ok: true, platform: 'telegram' };
-  for (const chunk of chunks) {
-    lastResult = await sendTelegramMessageSingle(botToken, chatId, chunk, options?.parseMode);
-    // If Markdown parsing failed (HTTP 400 from Telegram), retry without parseMode
-    if (!lastResult.ok && options?.parseMode) {
-      const errorDesc = typeof lastResult.error === 'string' ? lastResult.error : '';
-      if (errorDesc.includes("can't parse") || errorDesc.includes('Bad Request')) {
-        lastResult = await sendTelegramMessageSingle(botToken, chatId, chunk);
-      }
+  for (let index = 0; index < chunks.length; index++) {
+    const chunk = chunks[index] ?? '';
+    lastResult = await sendTelegramChunk(botToken, chatId, chunk, options?.parseMode);
+    // Later chunks get a short in-place retry: an outer retry would restart
+    // from chunk 0 and duplicate what the recipient already has.
+    for (let attempt = 1; !lastResult.ok && index > 0 && attempt <= TELEGRAM_CHUNK_RETRIES; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, telegramRetryDelayMs(lastResult, attempt)));
+      lastResult = await sendTelegramChunk(botToken, chatId, chunk, options?.parseMode);
     }
-    if (!lastResult.ok) return lastResult;
+    if (!lastResult.ok) {
+      if (index === 0) return lastResult;
+      return {
+        ...lastResult,
+        retryable: false,
+        deliveredChunks: index,
+        error: `partial delivery (${index}/${chunks.length} chunks): ${lastResult.error ?? 'unknown error'}`,
+      };
+    }
   }
   return lastResult;
+}
+
+const TELEGRAM_CHUNK_RETRIES = 2;
+
+/** Honors Telegram's `parameters.retry_after` (seconds), capped at 5s. */
+function telegramRetryDelayMs(result: GatewaySendResult, attempt: number): number {
+  const raw = result.raw as { parameters?: { retry_after?: unknown } } | undefined;
+  const retryAfter = raw?.parameters?.retry_after;
+  if (typeof retryAfter === 'number' && retryAfter > 0) return Math.min(retryAfter * 1000, 5_000);
+  return 300 * attempt;
+}
+
+async function sendTelegramChunk(
+  botToken: string,
+  chatId: string,
+  chunk: string,
+  parseMode?: 'Markdown' | 'MarkdownV2' | 'HTML',
+): Promise<GatewaySendResult> {
+  const result = await sendTelegramMessageSingle(botToken, chatId, chunk, parseMode);
+  // If Markdown parsing failed (HTTP 400 from Telegram), retry without parseMode
+  if (!result.ok && parseMode) {
+    const errorDesc = typeof result.error === 'string' ? result.error : '';
+    if (errorDesc.includes("can't parse") || errorDesc.includes('Bad Request')) {
+      return sendTelegramMessageSingle(botToken, chatId, chunk);
+    }
+  }
+  return result;
 }
 
 /**

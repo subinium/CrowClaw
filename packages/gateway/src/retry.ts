@@ -39,6 +39,11 @@ export async function executeWithRetry<T>(
       if (isGatewayFailure(value)) {
         lastValue = value;
         lastError = extractErrorMessage(value) ?? 'operation returned ok:false';
+        // The operation already delivered part of its effect (e.g. some
+        // message chunks); repeating it would duplicate that part.
+        if ((value as { retryable?: unknown }).retryable === false) {
+          return { ok: false, value, attempts: attempt, lastError };
+        }
       } else {
         return { ok: true, value, attempts: attempt };
       }
