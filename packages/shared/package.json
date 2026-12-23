@@ -8,6 +8,10 @@
     ".": {
       "types": "./src/index.ts",
       "import": "./dist/index.js"
+    },
+    "./kernel": {
+      "types": "./src/kernel.ts",
+      "import": "./dist/kernel.js"
     }
   },
   "files": [

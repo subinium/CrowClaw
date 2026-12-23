@@ -40,3 +40,5 @@ export interface R2BucketLike {
 }
 
 export { writeSecretAtomic, type WriteSecretAtomicOptions } from './atomic-secret-write.js';
+
+export * from './kernel.js';
