@@ -6,7 +6,7 @@ import { customElement, property } from 'lit/decorators.js';
  * into Settings → Agent in v0.8.1. The sidebar nav and the orchestrator
  * (`app.ts`) share this union so a stale view name is a build error.
  */
-export type ViewName = 'chat' | 'connect' | 'automate' | 'settings';
+export type ViewName = 'chat' | 'connect' | 'automate' | 'harness' | 'settings';
 
 interface NavItem {
   view: ViewName;
@@ -187,6 +187,7 @@ export class CrowClawSidebar extends LitElement {
       { view: 'chat', label: 'Chat', badge: this.sessionCount },
       { view: 'connect', label: 'Connect' },
       { view: 'automate', label: 'Automate', badge: this.jobCount },
+      { view: 'harness', label: 'Harness' },
       { view: 'settings', label: 'Settings' },
     ];
   }
@@ -291,6 +292,8 @@ export class CrowClawSidebar extends LitElement {
         return this._connectIcon;
       case 'automate':
         return this._automateIcon;
+      case 'harness':
+        return this._harnessIcon;
       case 'settings':
         return this._settingsIcon;
     }
@@ -328,6 +331,15 @@ export class CrowClawSidebar extends LitElement {
   private get _automateIcon() {
     return html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
       <polygon points="5 3 19 12 5 21 5 3" />
+    </svg>`;
+  }
+
+  private get _harnessIcon() {
+    return html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+      <rect x="14" y="14" width="7" height="7" rx="1.5" />
     </svg>`;
   }
 

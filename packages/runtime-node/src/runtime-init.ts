@@ -8,7 +8,7 @@ import {
   type ContextEngineResult,
   type SkillFileSystem,
 } from '@crowclaw/core';
-import { getBuiltInSkills, SkillRegistry } from '@crowclaw/learning';
+import { FileSkillStore, getBuiltInSkills, InMemorySkillStore, SkillRegistry, type SkillStore } from '@crowclaw/learning';
 import {
   EmbeddingMemoryStore,
   FileFrozenStore,
@@ -82,6 +82,21 @@ export function createRuntimeSchedulerStore(options: NodeRuntimeOptions, dataDir
   if (options.schedulerStorePath === null) return new InMemorySchedulerStore();
   const schedulerPath = options.schedulerStorePath ?? joinPath(dataDir, 'scheduler-jobs.json');
   return new FileSchedulerStore(schedulerPath);
+}
+
+/**
+ * Skills created through the API (POST /api/skills, import, learning) live in
+ * `<dataDir>/skills/learned/*.json` so they survive restarts. Tests stay
+ * in-memory unless they pass a store explicitly.
+ */
+export function createRuntimeSkillStore(
+  options: NodeRuntimeOptions,
+  dataDir: string,
+  isVitest: boolean,
+): SkillStore {
+  if (options.skillStore) return options.skillStore;
+  if (isVitest) return new InMemorySkillStore();
+  return new FileSkillStore(joinPath(dataDir, 'skills', 'learned'));
 }
 
 export function createRuntimeConfigStore(options: NodeRuntimeOptions, dataDir: string, isVitest: boolean): RuntimeConfigStore {

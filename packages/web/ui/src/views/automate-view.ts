@@ -741,6 +741,8 @@ export class AutomateView extends LitElement {
   @state() private formScheduleType: 'interval' | 'cron' = 'interval';
   @state() private formScheduleValue = '';
   @state() private formModel = '';
+  /** Model ids from GET /api/providers/models; the field stays free text. */
+  @state() private modelOptions: string[] = [];
   @state() private formSkills: string[] = [];
   @state() private formDeliveryPlatform = '';
   @state() private formDeliveryChannel = '';
@@ -824,8 +826,23 @@ export class AutomateView extends LitElement {
       this._fetchJobs(),
       this._fetchSchedulerStatus(),
       this._fetchSkills(),
+      this._fetchModelOptions(),
     ]);
     this.loading = false;
+  }
+
+  /** GET /api/providers/models returns { models: [{ id, family, ... }], count } */
+  private async _fetchModelOptions() {
+    try {
+      const data = await api<{ models?: Array<{ id?: unknown }> }>('/api/providers/models');
+      const ids = (data.models ?? [])
+        .map((m) => (typeof m.id === 'string' ? m.id : ''))
+        .filter((id) => id.length > 0);
+      this.modelOptions = [...new Set(ids)];
+    } catch {
+      // Catalog unavailable: the input still accepts any model id.
+      this.modelOptions = [];
+    }
   }
 
   /** GET /api/scheduler/jobs returns CronJobDefinition[] (bare array) */
@@ -1117,7 +1134,7 @@ export class AutomateView extends LitElement {
         id: this.formName.trim(),
         task: this.formPrompt.trim(),
         schedule,
-        model: this.formModel || undefined,
+        model: this.formModel.trim() || undefined,
         skillSlugs: this.formSkills.length > 0 ? this.formSkills : undefined,
       };
 
@@ -1796,19 +1813,20 @@ export class AutomateView extends LitElement {
 
           <div class="form-group">
             <label class="form-label" for="job-form-model">Model Override</label>
-            <select
+            <input
               id="job-form-model"
               class="form-select"
+              type="text"
+              list="job-form-model-options"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Default (runtime model)"
               .value=${this.formModel}
-              @change=${(e: Event) => { this.formModel = (e.target as HTMLSelectElement).value; }}
+              @input=${(e: Event) => { this.formModel = (e.target as HTMLInputElement).value; }}
             >
-              <option value="">Default</option>
-              <option value="gpt-4o">gpt-4o</option>
-              <option value="gpt-4o-mini">gpt-4o-mini</option>
-              <option value="claude-sonnet-4-20250514">claude-sonnet-4</option>
-              <option value="claude-opus-4-20250514">claude-opus-4</option>
-              <option value="claude-3-5-haiku-20241022">claude-3.5-haiku</option>
-            </select>
+            <datalist id="job-form-model-options">
+              ${this.modelOptions.map((id) => html`<option value=${id}></option>`)}
+            </datalist>
           </div>
 
           ${this.skills.length > 0 ? html`

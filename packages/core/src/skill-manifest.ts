@@ -100,6 +100,14 @@ export interface SkillManifest {
   };
   /** If true, always include this skill regardless of matching */
   always?: boolean;
+  /**
+   * Runtime ordering hints, normally injected from the harness rather than
+   * authored in SKILL.md. Pinned skills sort right after `always` skills;
+   * `priority` is a rank (lower first, absent = after every ranked skill).
+   * Order decides which skills survive the token budget.
+   */
+  pinned?: boolean;
+  priority?: number;
 
   // ---- agentskills.io v1.0 alignment ----
   /** Semantic version, e.g. "1.0.0". Defaults to "0.0.0" for legacy skills. */
@@ -700,6 +708,25 @@ export function checkSkillGates(
   return { eligible: true };
 }
 
+function skillRank(skill: ParsedSkillFile): number {
+  const priority = skill.manifest.priority;
+  return typeof priority === 'number' && Number.isFinite(priority) ? priority : Number.POSITIVE_INFINITY;
+}
+
+/** Comparator shared by the budget filter and the harness view of skill order. */
+export function compareSkillOrder(a: ParsedSkillFile, b: ParsedSkillFile): number {
+  const alwaysA = a.manifest.always === true;
+  const alwaysB = b.manifest.always === true;
+  if (alwaysA !== alwaysB) return alwaysA ? -1 : 1;
+  const pinnedA = a.manifest.pinned === true;
+  const pinnedB = b.manifest.pinned === true;
+  if (pinnedA !== pinnedB) return pinnedA ? -1 : 1;
+  const rankA = skillRank(a);
+  const rankB = skillRank(b);
+  if (rankA !== rankB) return rankA < rankB ? -1 : 1;
+  return a.manifest.name.localeCompare(b.manifest.name);
+}
+
 /**
  * Filter skills by activation gates and apply token budget.
  * OpenClaw pattern: deterministic ordering + budget guard.
@@ -722,12 +749,9 @@ export function filterAndBudgetSkills(
     return gate.eligible;
   });
 
-  // Deterministic ordering: always-on first, then by name (prompt caching stability)
-  eligible.sort((a, b) => {
-    if (a.manifest.always && !b.manifest.always) return -1;
-    if (!a.manifest.always && b.manifest.always) return 1;
-    return a.manifest.name.localeCompare(b.manifest.name);
-  });
+  // Deterministic ordering (prompt caching stability): always-on first, then
+  // pinned, then harness priority rank, then by name.
+  eligible.sort(compareSkillOrder);
 
   // Token budget guard — estimate ~4 tokens per word
   let usedTokens = 0;

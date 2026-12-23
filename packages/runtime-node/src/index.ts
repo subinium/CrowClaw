@@ -67,6 +67,7 @@ import {
   createFrozenMemoryState,
   createPersonaState,
   createRuntimeConfigStore,
+  createRuntimeSkillStore,
   createRuntimeMemoryStore,
   createRuntimeSchedulerStore,
   createRuntimeWorkspaceStore,
@@ -148,7 +149,7 @@ export function createNodeRuntime(options: NodeRuntimeOptions = {}) {
   const { memoryStore } = createRuntimeMemoryStore(options);
   const workspaceStore = createRuntimeWorkspaceStore(options);
   const schedulerStore = createRuntimeSchedulerStore(options, dataDir);
-  const skillStore = options.skillStore ?? new InMemorySkillStore();
+  const skillStore = createRuntimeSkillStore(options, dataDir, typeof process !== 'undefined' && (process.env.VITEST === 'true' || process.env.NODE_ENV === 'test'));
   const gatewayIdempotencyStore = options.gatewayIdempotencyStore ?? new InMemoryGatewayIdempotencyStore();
   const feedbackLedger = new FeedbackLedger();
   const gatewayDebouncer = new GatewayDebouncer();

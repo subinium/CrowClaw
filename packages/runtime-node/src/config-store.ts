@@ -3,6 +3,8 @@
  * The dashboard reads/writes this via REST API, and the runtime watches for changes.
  */
 
+import { validateAgentConfigPatch } from './config-schema.js';
+
 export interface ConfigPreset {
   name: string;
   description?: string;
@@ -118,11 +120,55 @@ export interface SecurityPolicyConfig {
 }
 
 export interface AgentConfig {
+  /** Identity: display name, stated in the `system` prompt section when set. */
+  name?: string;
+  /** Identity: operator system prompt (the `system` prompt section). */
+  systemPrompt?: string;
+  /** Sampling temperature for every provider request; unset = provider default. */
+  temperature?: number;
+  /** Output token cap for every provider request; unset = provider default. */
+  maxTokens?: number;
   maxToolIterations: number;
   concurrentToolCalls: boolean;
   synthesizeOnExhaustion: boolean;
   maxToolResultLength: number;
   requireApprovalForDangerousTools: boolean;
+}
+
+/** Patch shape for setAgentConfig: `null` clears an optional field. */
+export type AgentConfigPatch = { [K in keyof AgentConfig]?: AgentConfig[K] | null };
+
+/** Prompt section order entry (ids are defined by @crowclaw/core prompt-builder). */
+export interface PromptSectionConfig {
+  id: string;
+  enabled: boolean;
+}
+
+/** User-defined toolset, shown next to the read-only built-in presets. */
+export interface CustomToolsetConfig {
+  name: string;
+  description?: string;
+  /** Ordered tool names; order is the registration order handed to the provider. */
+  tools: string[];
+}
+
+/**
+ * Harness ordering/selection state persisted next to the rest of the runtime
+ * config. Every field is optional: absent means "built-in default", which keeps
+ * old runtime-config.json files valid and the file small.
+ */
+export interface HarnessSettings {
+  promptSections?: PromptSectionConfig[];
+  /** Skill slug -> rank (lower first). */
+  skillPriority?: Record<string, number>;
+  pinnedSkills?: string[];
+  /** Ordered fallback entries: slot names (fallback/fast/vision/compression) or model specs. */
+  fallbackChain?: string[];
+  /** Model override for the primary provider (same credentials, different model). */
+  primaryModel?: string;
+  mcpOrder?: string[];
+  disabledMcpServers?: string[];
+  customToolsets?: CustomToolsetConfig[];
 }
 
 export const DEFAULT_AGENT_CONFIG: AgentConfig = {
@@ -182,12 +228,19 @@ export interface RuntimeConfig {
   // Agent loop configuration
   agentConfig: AgentConfig;
 
+  // Harness ordering (prompt sections, skill priority, fallback chain, ...)
+  harness: HarnessSettings;
+
   // Remote access
   publicUrl: string | null;
   trustProxy: boolean;
 }
 
 type ConfigChangeListener = (key: string, value: unknown) => void;
+
+function cloneJson<T>(value: T): T {
+  return value === undefined ? value : JSON.parse(JSON.stringify(value)) as T;
+}
 
 export class RuntimeConfigStore {
   protected config: RuntimeConfig;
@@ -216,6 +269,7 @@ export class RuntimeConfigStore {
       activeConfigPreset: null,
       securityPolicy: { ...DEFAULT_SECURITY_POLICY },
       agentConfig: { ...DEFAULT_AGENT_CONFIG },
+      harness: {},
       publicUrl: null,
       trustProxy: false,
     };
@@ -236,6 +290,7 @@ export class RuntimeConfigStore {
   }
   getSecurityPolicy(): SecurityPolicyConfig { return { ...this.config.securityPolicy }; }
   getAgentConfig(): AgentConfig { return { ...this.config.agentConfig }; }
+  getHarnessSettings(): HarnessSettings { return cloneJson(this.config.harness); }
   getPublicUrl(): string | null { return this.config.publicUrl; }
   getTrustProxy(): boolean { return this.config.trustProxy; }
   setRemoteAccess(publicUrl: string | null, trustProxy: boolean): void {
@@ -404,6 +459,33 @@ export class RuntimeConfigStore {
     this.emit('configPreset', { name: preset.name, preset });
   }
 
+  /**
+   * Reorder config presets. Names not listed keep their relative order after
+   * the listed ones; unknown names are ignored. Map insertion order is the
+   * persisted order.
+   */
+  reorderConfigPresets(names: string[]): void {
+    const next = new Map<string, ConfigPreset>();
+    for (const name of names) {
+      const preset = this.config.configPresets.get(name);
+      if (preset && !next.has(name)) next.set(name, preset);
+    }
+    for (const [name, preset] of this.config.configPresets) {
+      if (!next.has(name)) next.set(name, preset);
+    }
+    this.config.configPresets = next;
+    this.emit('configPresetOrder', [...next.keys()]);
+  }
+
+  /** Replace the whole preset list (used by harness PUT); order is preserved. */
+  replaceConfigPresets(presets: ConfigPreset[]): void {
+    this.config.configPresets = new Map(presets.map((p) => [p.name, p]));
+    if (this.config.activeConfigPreset && !this.config.configPresets.has(this.config.activeConfigPreset)) {
+      this.config.activeConfigPreset = null;
+    }
+    this.emit('configPresets', presets.map((p) => p.name));
+  }
+
   deleteConfigPreset(name: string): boolean {
     const existed = this.config.configPresets.delete(name);
     if (this.config.activeConfigPreset === name) {
@@ -420,10 +502,43 @@ export class RuntimeConfigStore {
     this.emit('securityPolicy', this.config.securityPolicy);
   }
 
-  setAgentConfig(config: Partial<AgentConfig>): void {
-    this.config.agentConfig = { ...this.config.agentConfig, ...config };
+  /**
+   * Apply an AgentConfig patch. Only whitelisted, in-range fields are applied
+   * (routes validate first and report errors; this is the backstop for values
+   * hydrated from hand-edited files). `null` clears optional fields.
+   */
+  setAgentConfig(config: AgentConfigPatch): void {
+    const { patch } = validateAgentConfigPatch(config);
+    const next: Record<string, unknown> = { ...this.config.agentConfig };
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === null) delete next[key];
+      else next[key] = value;
+    }
+    this.config.agentConfig = next as unknown as AgentConfig;
     this.emit('agentConfig', this.config.agentConfig);
   }
+
+  /** Merge harness settings; a key set to `undefined` resets it to the default. */
+  setHarnessSettings(settings: Partial<HarnessSettings>): void {
+    const next: HarnessSettings = { ...this.config.harness };
+    for (const [key, value] of Object.entries(settings) as Array<[keyof HarnessSettings, unknown]>) {
+      if (value === undefined) delete next[key];
+      else (next as Record<string, unknown>)[key] = cloneJson(value);
+    }
+    this.config.harness = next;
+    this.emit('harness', this.getHarnessSettings());
+  }
+
+  /**
+   * Run several mutations as one unit. The file-backed store writes once at
+   * the end (a single atomic rename) instead of once per setter.
+   */
+  async transaction(fn: () => void): Promise<void> {
+    fn();
+  }
+
+  /** Resolves once pending writes have landed (no-op for the in-memory store). */
+  async flush(): Promise<void> { /* nothing pending in memory */ }
 
   // --- Snapshot (for API responses) ---
   snapshot(): Record<string, unknown> {
@@ -446,6 +561,7 @@ export class RuntimeConfigStore {
       providerConfig: this.config.providerConfig ? {
         primary: { ...this.config.providerConfig.primary, apiKey: this.config.providerConfig.primary.apiKey ? '***' : undefined },
         fallback: this.config.providerConfig.fallback ? { ...this.config.providerConfig.fallback, apiKey: this.config.providerConfig.fallback.apiKey ? '***' : undefined } : undefined,
+        fast: this.config.providerConfig.fast ? { ...this.config.providerConfig.fast, apiKey: this.config.providerConfig.fast.apiKey ? '***' : undefined } : undefined,
         vision: this.config.providerConfig.vision ? { ...this.config.providerConfig.vision, apiKey: this.config.providerConfig.vision.apiKey ? '***' : undefined } : undefined,
         compression: this.config.providerConfig.compression ? { ...this.config.providerConfig.compression, apiKey: this.config.providerConfig.compression.apiKey ? '***' : undefined } : undefined,
         embedding: this.config.providerConfig.embedding ? { ...this.config.providerConfig.embedding, apiKey: this.config.providerConfig.embedding.apiKey ? '***' : undefined } : undefined,
@@ -455,6 +571,7 @@ export class RuntimeConfigStore {
       activeConfigPreset: this.config.activeConfigPreset,
       securityPolicy: this.config.securityPolicy,
       agentConfig: this.config.agentConfig,
+      harness: this.getHarnessSettings(),
     };
   }
 
@@ -493,6 +610,7 @@ interface SerializedConfig {
   activeConfigPreset?: string | null;
   securityPolicy?: SecurityPolicyConfig;
   agentConfig?: AgentConfig;
+  harness?: HarnessSettings;
   publicUrl?: string | null;
   trustProxy?: boolean;
   disabledTools?: string[];
@@ -536,6 +654,9 @@ export class FileConfigStore extends RuntimeConfigStore {
    * is atomic and on Windows replaces the target in a single operation.
    */
   private writeQueue: Promise<void> = Promise.resolve();
+  /** >0 while inside transaction(); persistToDisk() only marks dirty then. */
+  private batchDepth = 0;
+  private batchDirty = false;
 
   constructor(filePath: string) {
     super();
@@ -597,9 +718,13 @@ export class FileConfigStore extends RuntimeConfigStore {
       }
     }
     if (Array.isArray(data.configPresets)) {
-      for (const preset of data.configPresets) {
-        super.saveConfigPreset(preset);
-      }
+      // The file's list is authoritative (order and membership): rebuilding
+      // from it keeps hand-made ordering and stops deleted defaults from
+      // reappearing on restart. Files always carried the defaults they kept.
+      super.replaceConfigPresets(
+        data.configPresets.filter((preset): preset is ConfigPreset =>
+          !!preset && typeof preset === 'object' && typeof (preset as ConfigPreset).name === 'string'),
+      );
     }
     if (data.activeConfigPreset !== undefined) {
       try {
@@ -613,6 +738,9 @@ export class FileConfigStore extends RuntimeConfigStore {
     }
     if (data.agentConfig) {
       super.setAgentConfig(data.agentConfig);
+    }
+    if (data.harness && typeof data.harness === 'object' && !Array.isArray(data.harness)) {
+      super.setHarnessSettings(data.harness);
     }
     if (data.publicUrl !== undefined || data.trustProxy !== undefined) {
       super.setRemoteAccess(data.publicUrl ?? null, data.trustProxy ?? false);
@@ -629,6 +757,10 @@ export class FileConfigStore extends RuntimeConfigStore {
    * Concurrent calls are serialized via `writeQueue` so writes never race.
    */
   private persistToDisk(): Promise<void> {
+    if (this.batchDepth > 0) {
+      this.batchDirty = true;
+      return this.writeQueue;
+    }
     const previous = this.writeQueue;
     const next = (async () => {
       // Snapshot the config synchronously before the previous write completes,
@@ -673,6 +805,7 @@ export class FileConfigStore extends RuntimeConfigStore {
       activeConfigPreset: cfg.activeConfigPreset,
       securityPolicy: cfg.securityPolicy,
       agentConfig: cfg.agentConfig,
+      harness: cfg.harness,
       publicUrl: cfg.publicUrl,
       trustProxy: cfg.trustProxy,
       disabledTools: this.getDisabledTools(),
@@ -803,9 +936,42 @@ export class FileConfigStore extends RuntimeConfigStore {
     void this.persistToDisk();
   }
 
-  override setAgentConfig(config: Partial<AgentConfig>): void {
+  override setAgentConfig(config: AgentConfigPatch): void {
     super.setAgentConfig(config);
     void this.persistToDisk();
+  }
+
+  override setHarnessSettings(settings: Partial<HarnessSettings>): void {
+    super.setHarnessSettings(settings);
+    void this.persistToDisk();
+  }
+
+  override reorderConfigPresets(names: string[]): void {
+    super.reorderConfigPresets(names);
+    void this.persistToDisk();
+  }
+
+  override replaceConfigPresets(presets: ConfigPreset[]): void {
+    super.replaceConfigPresets(presets);
+    void this.persistToDisk();
+  }
+
+  override async transaction(fn: () => void): Promise<void> {
+    await this.ensureLoaded();
+    this.batchDepth += 1;
+    try {
+      fn();
+    } finally {
+      this.batchDepth -= 1;
+    }
+    if (this.batchDepth === 0 && this.batchDirty) {
+      this.batchDirty = false;
+      await this.persistToDisk();
+    }
+  }
+
+  override async flush(): Promise<void> {
+    await this.writeQueue.catch(() => { /* failures are counted in writeErrors */ });
   }
 
   override setRemoteAccess(publicUrl: string | null, trustProxy: boolean): void {
