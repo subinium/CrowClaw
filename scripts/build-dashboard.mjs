@@ -24,13 +24,14 @@ async function main() {
     'utf-8',
   );
 
-  // JSON.stringify handles all escaping automatically
+  // JSON.stringify handles all escaping. The explicit `: string` keeps tsc
+  // from emitting the whole page as a literal type into dist/generated.d.ts.
   const output =
     '// AUTO-GENERATED — do not edit directly.\n' +
     '// Built from packages/web/ui/ via Vite + vite-plugin-singlefile.\n' +
     '// Rebuild with: node scripts/build-dashboard.mjs\n' +
     '\n' +
-    'export const DASHBOARD_HTML = ' + JSON.stringify(singleFileHtml) + ';\n';
+    'export const DASHBOARD_HTML: string = ' + JSON.stringify(singleFileHtml) + ';\n';
 
   await fs.writeFile(path.join(webSrc, 'generated.ts'), output, 'utf-8');
   console.log('Dashboard built: packages/web/src/generated.ts');

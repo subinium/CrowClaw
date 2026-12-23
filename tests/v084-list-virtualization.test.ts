@@ -28,15 +28,18 @@ const SETTINGS_VIEW_SRC = readFileSync(
 );
 const PACKAGE_JSON = JSON.parse(
   readFileSync(path.join(REPO_ROOT, 'packages/web/package.json'), 'utf-8'),
-) as { dependencies?: Record<string, string> };
+) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
 
 // ---------------------------------------------------------------------------
 // Dependency
 // ---------------------------------------------------------------------------
 
-describe('v0.8.4 #250 Phase A — runtime dep', () => {
-  it('@lit-labs/virtualizer is declared in packages/web dependencies', () => {
-    expect(PACKAGE_JSON.dependencies?.['@lit-labs/virtualizer']).toBeTruthy();
+// v0.10.0: UI libraries are inlined into DASHBOARD_HTML at build time, so
+// they are devDependencies; nothing resolves them at runtime.
+describe('v0.8.4 #250 Phase A — bundled dep', () => {
+  it('@lit-labs/virtualizer is declared as a packages/web devDependency', () => {
+    expect(PACKAGE_JSON.devDependencies?.['@lit-labs/virtualizer']).toBeTruthy();
+    expect(PACKAGE_JSON.dependencies?.['@lit-labs/virtualizer']).toBeUndefined();
   });
 });
 
