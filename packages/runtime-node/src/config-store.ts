@@ -23,7 +23,7 @@ export const DEFAULT_CONFIG_PRESETS: ConfigPreset[] = [
     name: 'web-research',
     description: 'Browse and analyze web content',
     mcpServers: ['braveSearch', 'playwright'],
-    skills: ['web-research', 'summarize-article', 'web-scraping'],
+    skills: ['web-scraping', 'literature-search', 'technology-comparison'],
     toolset: 'research',
     createdAt: '2025-01-01T00:00:00Z',
     updatedAt: '2025-01-01T00:00:00Z',

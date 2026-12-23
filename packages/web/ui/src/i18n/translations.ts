@@ -55,7 +55,7 @@ export const translations = {
     'harness.import': 'Import',
     'harness.modeStudio': 'Studio',
     'harness.modeRaw': 'Raw JSON',
-    'harness.saved': 'Harness saved ({count} changes).',
+    'harness.saved': 'Harness saved. Changes: {count}.',
     'harness.savedNoChanges': 'Nothing to save.',
     'harness.conflict': 'The harness changed elsewhere. Reload to get the latest version.',
     'harness.reload': 'Reload',
