@@ -124,6 +124,7 @@ export const SHORTCUTS: ShortcutBinding[] = [
   { key: 'g c', description: 'Go to Chat',     group: 'Navigation', action: 'goto-chat' },
   { key: 'g o', description: 'Go to Connect',  group: 'Navigation', action: 'goto-connect' },
   { key: 'g a', description: 'Go to Automate', group: 'Navigation', action: 'goto-automate' },
+  { key: 'g h', description: 'Go to Harness',  group: 'Navigation', action: 'goto-harness' },
   { key: 'g s', description: 'Go to Settings', group: 'Navigation', action: 'goto-settings' },
 ];
 

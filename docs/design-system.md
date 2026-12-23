@@ -273,7 +273,10 @@ not reach components; only inherited custom properties do.
 
 Variants: `primary`, `secondary`, `ghost`, `danger`. Sizes: `sm` (24),
 `md` (32), `lg` (40). Supports `loading` (shows a spinner and disables the
-button), `disabled`, `type`, `aria-label`, and an `icon` slot.
+button), `disabled`, `type`, `aria-label`, `aria-pressed` and an `icon`
+slot. With `aria-pressed="true"` a `secondary` or `ghost` button becomes a
+toggle button and shows the accent tint (the harness studio's "Edit" and
+"Pin" buttons).
 
 - **Do:** start labels with a verb ("Save changes", "Run now"). Use `sm`
   inside cards, table rows and toolbars and `md` in forms. Give one
@@ -342,6 +345,15 @@ keys, Home and End move focus and activate. Styles come from `tabStyles`.
 - **Don't:** build tabs from `<div @click>`, or put two tablists for one
   panel (the settings rows share one tablist).
 
+### Segmented control
+
+`.segmented` from `segmentedStyles` groups two to four mutually exclusive
+options into one control (theme picker on `#design`, Studio/Raw in the
+harness). Mark the selected option with `aria-checked="true"` inside a
+`role="radiogroup"`, or `aria-pressed="true"` for a toggle-button group.
+
+- **Don't:** use it for navigation between panels; that is tabs.
+
 ### Tag / badge
 
 `.tag` is 2xs mono with `--radius-xs`. Tones: `.ok`, `.wn`, `.er`, `.in`
@@ -354,7 +366,11 @@ reinforces it.
 A `role="switch"` with a visible label. The track is `--control-border`
 when off and `--accent-strong` when on, with an `--on-accent` thumb. It
 emits `change` with `detail: boolean`. Use it for settings that apply
-immediately; use a checkbox inside forms that have a Save button.
+immediately; use a checkbox inside forms that have a Save button. The one
+exception is an item's on/off state inside a draft editor that shows an
+unsaved-changes indicator (the harness studio's skill, MCP and prompt
+section rows). When the label is not visible, such as in a list row, pass
+`aria-label` so the switch still has a name.
 
 ### Modal: `<crowclaw-modal>`
 

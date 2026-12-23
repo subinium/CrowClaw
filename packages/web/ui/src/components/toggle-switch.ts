@@ -1,5 +1,6 @@
 import { LitElement, html, css } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
+import { ifDefined } from 'lit/directives/if-defined.js';
 import { baseStyles } from '../lib/shared-styles.js';
 
 @customElement('crowclaw-toggle')
@@ -59,12 +60,15 @@ export class CrowClawToggle extends LitElement {
   @property({ type: Boolean, reflect: true }) checked = false;
   @property({ type: Boolean, reflect: true }) disabled = false;
   @property({ type: String }) label = '';
+  /** Accessible name when no visible `label` is rendered (e.g. in a table row). */
+  @property({ type: String, attribute: 'aria-label' }) accessibleLabel: string | null = null;
 
   render() {
     return html`
       <div
         class="track"
         role="switch"
+        aria-label=${ifDefined(this.label || this.accessibleLabel || undefined)}
         aria-checked=${this.checked}
         aria-disabled=${this.disabled}
         tabindex=${this.disabled ? -1 : 0}

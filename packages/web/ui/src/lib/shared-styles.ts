@@ -218,6 +218,40 @@ export const cardStyles = css`
   }
 `;
 
+/**
+ * Segmented control: a small group of mutually exclusive options rendered as
+ * one control. Mark the selected option with `aria-checked='true'` (radio
+ * group) or `aria-pressed='true'` (toggle-button group).
+ */
+export const segmentedStyles = css`
+  .segmented {
+    display: inline-flex;
+    padding: var(--sp-0-5);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface-1);
+  }
+  .segmented button {
+    height: var(--control-sm);
+    padding: 0 var(--sp-3);
+    border: none;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    cursor: pointer;
+  }
+  .segmented button:hover { color: var(--text); }
+  .segmented button[aria-checked='true'],
+  .segmented button[aria-pressed='true'] {
+    background: var(--surface-2);
+    color: var(--text);
+    box-shadow: var(--shadow-sm);
+  }
+`;
+
 /** Tags / badges: compact, mono, status tone via modifier class. */
 export const tagStyles = css`
   .tag {

@@ -13,7 +13,11 @@ import { api, ApiError } from '../lib/api.js';
 import { getCurrentLocale, useT, type Locale, type TranslationKey } from '../lib/i18n.js';
 import { showToast } from '../components/toast.js';
 import { moveItem, type ReorderDetail, type SortableListStrings } from '../components/sortable-list.js';
+import { baseStyles, controlStyles, segmentedStyles, tagStyles } from '../lib/shared-styles.js';
 import '../components/sortable-list.js';
+import '../components/button.js';
+import '../components/modal.js';
+import '../components/toggle-switch.js';
 
 // ---------------------------------------------------------------------------
 // Document types (mirror of runtime-node/src/harness.ts)
@@ -132,34 +136,18 @@ function isHarnessRoute(): boolean {
 
 @customElement('crowclaw-harness-view')
 export class CrowClawHarnessView extends LitElement {
-  static styles = css`
+  static styles = [baseStyles, controlStyles, segmentedStyles, tagStyles, css`
     :host { display: block; height: 100%; overflow: auto; color: var(--text); font-family: var(--font-sans); }
     .hv { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-5); max-width: 1400px; margin: 0 auto; }
-    .top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); position: sticky; top: 0; z-index: 5; padding: var(--sp-3) 0; background: var(--bg); border-bottom: 1px solid var(--border); }
-    .title { display: flex; flex-direction: column; gap: 2px; margin-right: auto; min-width: 0; }
-    .title h2 { margin: 0; font-size: var(--text-xl); letter-spacing: -0.01em; }
+    .top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); position: sticky; top: 0; z-index: var(--z-sticky); padding: var(--sp-3) 0; background: var(--bg); border-bottom: 1px solid var(--border); }
+    .title { display: flex; flex-direction: column; gap: var(--sp-0-5); margin-right: auto; min-width: 0; }
+    .title h2 { margin: 0; font-size: var(--text-xl); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); }
     .title p { margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
     .status { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--text-sm); color: var(--text-muted); }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); }
+    .dot { width: var(--sp-2); height: var(--sp-2); border-radius: var(--radius-pill); background: var(--success); }
     .dot.dirty { background: var(--warn); }
     .actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
-    button, .btn {
-      font: inherit; font-size: var(--text-sm); color: var(--text); background: var(--surface-1);
-      border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--sp-1) var(--sp-3);
-      min-height: 32px; cursor: pointer; transition: border-color var(--duration-fast) var(--ease-spring), background var(--duration-fast) var(--ease-spring);
-    }
-    button:hover:not(:disabled), .btn:hover { border-color: var(--border-strong); background: var(--surface-2); }
-    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, .btn:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-    button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-    button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
-    button.ghost { background: transparent; border-color: transparent; color: var(--text-muted); }
-    button.ghost:hover:not(:disabled) { color: var(--text); }
-    button.danger { color: var(--error); }
-    button.small { min-height: 26px; padding: 0 var(--sp-2); font-size: var(--text-xs); }
-    .segmented { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
-    .segmented button { border: none; border-radius: 0; min-height: 30px; }
-    .segmented button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); }
+    .actions.end { justify-content: flex-end; }
     .file-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
     .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); gap: var(--sp-4); align-items: start; }
@@ -167,49 +155,36 @@ export class CrowClawHarnessView extends LitElement {
     .block { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
     .block.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
     .block header { display: flex; align-items: center; gap: var(--sp-2); }
-    .block h3 { margin: 0; font-size: var(--text-base); font-weight: 600; }
-    .block header .meta { color: var(--text-muted); font-size: var(--text-xs); margin-left: auto; }
-    .inspector { position: sticky; top: 72px; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); max-height: calc(100vh - 120px); overflow: auto; }
-    .inspector h3 { margin: 0; font-size: var(--text-base); }
+    .block h3 { margin: 0; font-size: var(--text-base); font-weight: var(--weight-semibold); }
+    .block header .meta { color: var(--text-muted); font-size: var(--text-xs); margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .inspector { position: sticky; top: calc(var(--sp-12) + var(--sp-6)); background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); max-height: calc(100vh - 120px); overflow: auto; }
+    .inspector h3 { margin: 0; font-size: var(--text-base); font-weight: var(--weight-semibold); }
     .muted { color: var(--text-muted); font-size: var(--text-sm); }
-    .hint { color: var(--text-muted); font-size: var(--text-xs); line-height: 1.5; margin: 0; }
+    .hint { color: var(--text-muted); font-size: var(--text-xs); line-height: var(--leading-normal); margin: 0; }
     .mono { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); }
     .row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
     .row .grow { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .stack { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
-    .tag { display: inline-block; padding: 1px var(--sp-1); border: 1px solid var(--border); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); white-space: nowrap; }
-    .tag.accent { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
-    label.field { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--text-sm); color: var(--text-muted); }
-    input[type='text'], input[type='number'], input[type='search'], select, textarea {
-      font: inherit; font-size: var(--text-sm); color: var(--text); background: var(--surface-2);
-      border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--sp-1) var(--sp-2); min-height: 32px; width: 100%; box-sizing: border-box;
-    }
-    textarea { min-height: 140px; resize: vertical; line-height: 1.5; }
+    label.field { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--text-muted); }
+    textarea.form-input { line-height: var(--leading-normal); }
     textarea.raw { font-family: var(--font-mono); font-size: var(--text-xs); min-height: 60vh; white-space: pre; tab-size: 2; }
-    .switch { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--text-sm); color: var(--text-muted); cursor: pointer; }
-    .switch input { appearance: none; width: 32px; height: 18px; border-radius: 9px; background: var(--border-strong); position: relative; cursor: pointer; margin: 0; flex: 0 0 auto; transition: background var(--duration-fast) var(--ease-spring); }
-    .switch input::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--surface-1); transition: transform var(--duration-fast) var(--ease-spring); }
-    .switch input:checked { background: var(--accent); }
-    .switch input:checked::after { transform: translateX(14px); }
-    .switch input:disabled { opacity: 0.5; cursor: not-allowed; }
-    .checks { display: flex; flex-direction: column; gap: var(--sp-1); max-height: 220px; overflow: auto; padding: var(--sp-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+    .checks { display: flex; flex-direction: column; gap: var(--sp-1); max-height: 220px; overflow: auto; padding: var(--sp-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-inset); }
     .checks label { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--text-sm); color: var(--text); }
     .issues { border-radius: var(--radius-md); padding: var(--sp-3); border: 1px solid var(--border); background: var(--surface-2); font-size: var(--text-sm); }
-    .issues h4 { margin: 0 0 var(--sp-2); font-size: var(--text-sm); }
-    .issues ul { margin: 0; padding-left: var(--sp-4); display: flex; flex-direction: column; gap: 2px; }
-    .issues.error { border-color: var(--error); }
+    .issues h4 { margin: 0 0 var(--sp-2); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+    .issues ul { margin: 0; padding-left: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-0-5); }
+    .issues.error { border-color: var(--error-border); background: var(--error-soft); }
     .issues.error h4 { color: var(--error); }
+    .issues.warn { border-color: var(--warn-border); background: var(--warn-soft); }
     .issues.warn h4 { color: var(--warn); }
     .issues code { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); }
     .raw-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px); gap: var(--sp-4); align-items: start; }
     .empty { color: var(--text-muted); font-size: var(--text-sm); padding: var(--sp-3); text-align: center; border: 1px dashed var(--border); border-radius: var(--radius-md); }
     .clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; font-size: var(--text-sm); color: var(--text-muted); }
-    .preset-row { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; background: transparent; border: none; padding: 0; min-height: 0; }
-    .preset-row:hover:not(:disabled) { background: transparent; }
-    .dialog-backdrop { position: fixed; inset: 0; background: var(--bg-overlay); display: flex; align-items: center; justify-content: center; z-index: 50; padding: var(--sp-4); }
-    .dialog { background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); width: min(640px, 100%); max-height: 80vh; overflow: auto; padding: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-3); }
-    .dialog h3 { margin: 0; }
-    .diff { font-family: var(--font-mono); font-size: var(--text-xs); display: flex; flex-direction: column; gap: 2px; padding: var(--sp-3); background: var(--surface-2); border-radius: var(--radius-sm); max-height: 50vh; overflow: auto; }
+    /* A whole list row that selects an item; not a primary action, so no button chrome. */
+    .preset-row { display: flex; flex-direction: column; gap: var(--sp-0-5); width: 100%; text-align: left; font: inherit; color: var(--text); background: transparent; border: none; border-radius: var(--radius-xs); padding: 0; cursor: pointer; }
+    .preset-row[aria-pressed='true'] strong, .preset-row[aria-pressed='true'] > span:first-child { color: var(--accent); }
+    .diff { font-family: var(--font-mono); font-size: var(--text-xs); display: flex; flex-direction: column; gap: var(--sp-0-5); padding: var(--sp-3); background: var(--surface-inset); border-radius: var(--radius-sm); max-height: 50vh; overflow: auto; }
     .split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
     @media (max-width: 900px) {
       .hv { padding: var(--sp-3); }
@@ -217,10 +192,7 @@ export class CrowClawHarnessView extends LitElement {
       .blocks { grid-template-columns: minmax(0, 1fr); }
       .inspector { position: static; max-height: none; }
     }
-    @media (prefers-reduced-motion: reduce) {
-      * { transition: none !important; }
-    }
-  `;
+  `];
 
   @state() private saved: HarnessDocument | null = null;
   @state() private draft: HarnessDocument | null = null;
@@ -561,7 +533,7 @@ export class CrowClawHarnessView extends LitElement {
     if (this.loadError || !this.draft) {
       return html`<div class="hv">
         <div class="issues error" role="alert"><h4>${t('harness.loadFailed', { error: this.loadError ?? '' })}</h4></div>
-        <div><button @click=${() => this.load()}>${t('harness.retry')}</button></div>
+        <div><crowclaw-button variant="secondary" size="sm" @click=${() => this.load()}>${t('harness.retry')}</crowclaw-button></div>
       </div>`;
     }
     return html`
@@ -569,7 +541,7 @@ export class CrowClawHarnessView extends LitElement {
         ${this.renderTopBar()}
         ${this.conflict ? html`<div class="issues error" role="alert">
           <h4>${t('harness.conflict')}</h4>
-          <button @click=${() => this.load()}>${t('harness.reload')}</button>
+          <crowclaw-button variant="secondary" size="sm" @click=${() => this.load()}>${t('harness.reload')}</crowclaw-button>
         </div>` : nothing}
         ${this.renderIssues(this.errors, 'error')}
         ${this.renderIssues(this.warnings, 'warn')}
@@ -594,18 +566,18 @@ export class CrowClawHarnessView extends LitElement {
         </span>
         <div class="actions">
           <div class="segmented" role="group" aria-label="${t('harness.modeStudio')} / ${t('harness.modeRaw')}">
-            <button aria-pressed=${this.mode === 'studio'} @click=${() => this.setMode('studio')}>${t('harness.modeStudio')}</button>
-            <button aria-pressed=${this.mode === 'raw'} @click=${() => this.setMode('raw')}>${t('harness.modeRaw')}</button>
+            <button type="button" aria-pressed=${this.mode === 'studio'} @click=${() => this.setMode('studio')}>${t('harness.modeStudio')}</button>
+            <button type="button" aria-pressed=${this.mode === 'raw'} @click=${() => this.setMode('raw')}>${t('harness.modeRaw')}</button>
           </div>
-          <button @click=${() => this.exportDoc()}>${t('harness.export')}</button>
-          <label class="btn">
-            ${t('harness.import')}
-            <input class="file-input" type="file" accept="application/json,.json" @change=${(e: Event) => this.importFile(e)}>
-          </label>
-          <button ?disabled=${!dirty || this.saving} @click=${() => this.revert()}>${t('harness.revert')}</button>
-          <button class="primary" ?disabled=${!dirty || this.saving} @click=${() => this.save()} title="Ctrl/Cmd+S">
+          <crowclaw-button variant="secondary" size="sm" @click=${() => this.exportDoc()}>${t('harness.export')}</crowclaw-button>
+          <crowclaw-button variant="secondary" size="sm"
+            @click=${() => this.renderRoot.querySelector<HTMLInputElement>('.file-input')?.click()}>${t('harness.import')}</crowclaw-button>
+          <input class="file-input" type="file" accept="application/json,.json" tabindex="-1" aria-hidden="true"
+            @change=${(e: Event) => this.importFile(e)}>
+          <crowclaw-button variant="secondary" size="sm" ?disabled=${!dirty || this.saving} @click=${() => this.revert()}>${t('harness.revert')}</crowclaw-button>
+          <crowclaw-button size="sm" ?disabled=${!dirty} ?loading=${this.saving} @click=${() => this.save()} title="Ctrl/Cmd+S">
             ${this.saving ? t('harness.saving') : t('harness.save')}
-          </button>
+          </crowclaw-button>
         </div>
       </div>
     `;
@@ -626,28 +598,23 @@ export class CrowClawHarnessView extends LitElement {
     if (!review) return nothing;
     const t = this.t;
     return html`
-      <div class="dialog-backdrop" @click=${(e: Event) => { if (e.target === e.currentTarget) this.review = null; }}>
-        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="hv-review-title">
-          <h3 id="hv-review-title">${review.title}</h3>
-          ${review.note ? html`<p class="hint">${review.note}</p>` : nothing}
-          ${review.summary.length === 0
-            ? html`<p class="muted">${t('harness.reviewEmpty')}</p>`
-            : html`<div class="diff">${review.summary.map((line) => html`<div>${line}</div>`)}</div>`}
-          ${this.renderIssues(review.warnings, 'warn')}
-          <div class="actions" style="justify-content:flex-end">
-            <button @click=${() => { this.review = null; }}>${t('harness.cancel')}</button>
-            <button class="primary" @click=${async () => {
-              const pending = this.review;
-              this.review = null;
-              try {
-                await pending?.confirm();
-              } catch (err: unknown) {
-                showToast(err instanceof Error ? err.message : String(err), 'error');
-              }
-            }}>${t('harness.confirm')}</button>
-          </div>
-        </div>
-      </div>
+      <crowclaw-modal open size="md" .title=${review.title} @close=${() => { this.review = null; }}>
+        ${review.note ? html`<p class="hint">${review.note}</p>` : nothing}
+        ${review.summary.length === 0
+          ? html`<p class="muted">${t('harness.reviewEmpty')}</p>`
+          : html`<div class="diff">${review.summary.map((line) => html`<div>${line}</div>`)}</div>`}
+        ${this.renderIssues(review.warnings, 'warn')}
+        <crowclaw-button slot="footer" variant="secondary" @click=${() => { this.review = null; }}>${t('harness.cancel')}</crowclaw-button>
+        <crowclaw-button slot="footer" @click=${async () => {
+          const pending = this.review;
+          this.review = null;
+          try {
+            await pending?.confirm();
+          } catch (err: unknown) {
+            showToast(err instanceof Error ? err.message : String(err), 'error');
+          }
+        }}>${t('harness.confirm')}</crowclaw-button>
+      </crowclaw-modal>
     `;
   }
 
@@ -659,7 +626,7 @@ export class CrowClawHarnessView extends LitElement {
         <div class="stack">
           <p class="hint">${t('harness.rawHint')}</p>
           <textarea
-            class="raw"
+            class="form-input raw"
             spellcheck="false"
             aria-label=${t('harness.modeRaw')}
             .value=${this.rawText}
@@ -717,7 +684,7 @@ export class CrowClawHarnessView extends LitElement {
         <header>
           <h3 id="hv-block-${block}">${t(titleKey)}</h3>
           <span class="meta">${meta}</span>
-          <button class="small" aria-pressed=${isSelected} @click=${() => this.select(block)}>${t('harness.edit')}</button>
+          <crowclaw-button size="sm" variant="ghost" aria-pressed=${String(isSelected)} @click=${() => this.select(block)}>${t('harness.edit')}</crowclaw-button>
         </header>
         ${body}
       </section>
@@ -726,11 +693,8 @@ export class CrowClawHarnessView extends LitElement {
 
   private switchInput(label: string, checked: boolean, onChange: (value: boolean) => void, disabled = false, showLabel = false): TemplateResult {
     return html`
-      <label class="switch">
-        <input type="checkbox" role="switch" aria-label=${label} .checked=${checked} ?disabled=${disabled}
-          @change=${(e: Event) => onChange((e.target as HTMLInputElement).checked)}>
-        ${showLabel ? html`<span>${label}</span>` : nothing}
-      </label>
+      <crowclaw-toggle .checked=${checked} ?disabled=${disabled} aria-label=${label} .label=${showLabel ? label : ''}
+        @change=${(e: CustomEvent<boolean>) => onChange(e.detail)}></crowclaw-toggle>
     `;
   }
 
@@ -776,7 +740,7 @@ export class CrowClawHarnessView extends LitElement {
         const custom = doc.tools.toolsets.filter((ts) => !ts.builtIn).length;
         return this.blockShell(block, t('harness.disabledCount', { count: doc.tools.disabled.length }), html`
           <label class="field">${t('harness.activeToolset')}
-            <select .value=${doc.tools.activeToolset ?? ''} @change=${(e: Event) => this.mutate((d) => {
+            <select class="form-select" .value=${doc.tools.activeToolset ?? ''} @change=${(e: Event) => this.mutate((d) => {
               const value = (e.target as HTMLSelectElement).value;
               d.tools.activeToolset = value || null;
             })}>
@@ -834,7 +798,7 @@ export class CrowClawHarnessView extends LitElement {
     return html`
       <datalist id="hv-model-options">${this.modelIds.map((id) => html`<option value=${id}></option>`)}</datalist>
       <label class="field">${t('harness.primaryModel')}
-        <input type="text" list="hv-model-options" .value=${doc.models.primary ?? ''}
+        <input class="form-input" type="text" list="hv-model-options" .value=${doc.models.primary ?? ''}
           @change=${(e: Event) => this.mutate((d) => {
             const value = (e.target as HTMLInputElement).value.trim();
             d.models.primary = value || null;
@@ -850,20 +814,20 @@ export class CrowClawHarnessView extends LitElement {
           .strings=${this.sortableStrings()}
           .renderItem=${(item: unknown) => html`<div class="row">
             <span class="grow mono">${String(item)}</span>
-            <button class="small ghost danger" aria-label="${t('harness.remove')} ${String(item)}"
+            <crowclaw-button size="sm" variant="ghost" aria-label="${t('harness.remove')} ${String(item)}"
               @click=${() => this.mutate((d) => { d.models.fallbackChain = d.models.fallbackChain.filter((entry) => entry !== item); })}>
-              ${t('harness.remove')}</button>
+              ${t('harness.remove')}</crowclaw-button>
           </div>`}
           @reorder=${(e: CustomEvent<ReorderDetail>) => this.mutate((d) => {
             d.models.fallbackChain = moveItem(d.models.fallbackChain, e.detail.from, e.detail.to);
           })}
         ></crowclaw-sortable-list>` : nothing}
         <div class="row">
-          <input type="text" list="hv-model-options" aria-label=${t('harness.addFallback')} placeholder="gpt-4o-mini"
+          <input class="form-input" type="text" list="hv-model-options" aria-label=${t('harness.addFallback')} placeholder="gpt-4o-mini"
             .value=${this.newFallback}
             @input=${(e: Event) => { this.newFallback = (e.target as HTMLInputElement).value; }}
             @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); addFallback(); } }}>
-          <button class="small" @click=${addFallback}>${t('harness.addFallback')}</button>
+          <crowclaw-button size="sm" variant="secondary" @click=${addFallback}>${t('harness.addFallback')}</crowclaw-button>
         </div>
         <p class="hint">${t('harness.fallbackHint')}</p>
       </div>
@@ -873,18 +837,18 @@ export class CrowClawHarnessView extends LitElement {
   private renderSkillRow(skill: HarnessSkill): TemplateResult {
     const t = this.t;
     return html`<div class="row">
-      <button class="preset-row grow" @click=${() => this.select('skills', skill.slug)}>
+      <button type="button" class="preset-row grow" @click=${() => this.select('skills', skill.slug)}>
         <span>${skill.name}</span>
         <span class="mono">${skill.slug} · ${skill.source}</span>
       </button>
-      ${skill.always ? html`<span class="tag accent">${t('harness.always')}</span>` : nothing}
-      ${skill.always ? nothing : html`<button class="small ${skill.pinned ? '' : 'ghost'}" aria-pressed=${skill.pinned}
+      ${skill.always ? html`<span class="tag ac">${t('harness.always')}</span>` : nothing}
+      ${skill.always ? nothing : html`<crowclaw-button size="sm" variant="ghost" aria-pressed=${String(skill.pinned)}
         aria-label="${skill.pinned ? t('harness.unpin') : t('harness.pin')} ${skill.name}"
         @click=${() => this.mutate((d) => {
           const target = d.skills.find((s) => s.slug === skill.slug);
           if (target) target.pinned = !target.pinned;
           d.skills = normalizeSkillOrder(d.skills);
-        })}>${skill.pinned ? t('harness.pinned') : t('harness.pin')}</button>`}
+        })}>${skill.pinned ? t('harness.pinned') : t('harness.pin')}</crowclaw-button>`}
       ${this.switchInput(skill.name, skill.enabled, (value) => this.mutate((d) => {
         const target = d.skills.find((s) => s.slug === skill.slug);
         if (target) target.enabled = value;
@@ -899,7 +863,7 @@ export class CrowClawHarnessView extends LitElement {
       ? doc.skills.filter((s) => s.slug.toLowerCase().includes(query) || s.name.toLowerCase().includes(query))
       : doc.skills;
     return html`
-      <input type="search" aria-label=${t('harness.searchSkills')} placeholder=${t('harness.searchSkills')}
+      <input class="form-input" type="search" aria-label=${t('harness.searchSkills')} placeholder=${t('harness.searchSkills')}
         .value=${this.skillQuery} @input=${(e: Event) => { this.skillQuery = (e.target as HTMLInputElement).value; }}>
       ${query
         ? html`<p class="hint">${t('harness.reorderDisabledWhileFiltering')}</p>
@@ -930,9 +894,9 @@ export class CrowClawHarnessView extends LitElement {
         .renderItem=${(item: unknown) => {
           const preset = item as HarnessPreset;
           const selected = this.selected?.block === 'presets' && this.selected.key === preset.name;
-          return html`<button class="preset-row" aria-pressed=${selected} @click=${() => this.select('presets', preset.name)}>
+          return html`<button type="button" class="preset-row" aria-pressed=${selected} @click=${() => this.select('presets', preset.name)}>
             <span class="row"><strong class="grow">${preset.name}</strong>
-              ${doc.activePreset === preset.name ? html`<span class="tag accent">${t('harness.active')}</span>` : nothing}</span>
+              ${doc.activePreset === preset.name ? html`<span class="tag ac">${t('harness.active')}</span>` : nothing}</span>
             <span class="mono">${preset.toolset ?? '-'} · ${preset.skills.length} skills · ${preset.mcp.length} mcp${preset.model ? ` · ${preset.model}` : ''}</span>
           </button>`;
         }}
@@ -940,7 +904,7 @@ export class CrowClawHarnessView extends LitElement {
           d.presets = reindexOrder(moveItem(d.presets, e.detail.from, e.detail.to));
         })}
       ></crowclaw-sortable-list>
-      <div><button class="small" @click=${() => this.addPreset()}>${t('harness.newPreset')}</button></div>
+      <div><crowclaw-button size="sm" variant="secondary" @click=${() => this.addPreset()}>${t('harness.newPreset')}</crowclaw-button></div>
     `;
   }
 
@@ -982,11 +946,11 @@ export class CrowClawHarnessView extends LitElement {
     const t = this.t;
     return html`
       <label class="field">${t('harness.name')}
-        <input type="text" maxlength="120" .value=${doc.identity.name}
+        <input class="form-input" type="text" maxlength="120" .value=${doc.identity.name}
           @input=${(e: Event) => this.mutate((d) => { d.identity.name = (e.target as HTMLInputElement).value; })}>
       </label>
       <label class="field">${t('harness.systemPrompt')}
-        <textarea rows="12" maxlength="32000" .value=${doc.identity.systemPrompt}
+        <textarea class="form-input" rows="12" maxlength="32000" .value=${doc.identity.systemPrompt}
           @input=${(e: Event) => this.mutate((d) => { d.identity.systemPrompt = (e.target as HTMLTextAreaElement).value; })}></textarea>
       </label>
       <p class="hint">${t('harness.systemPromptHint')} ${doc.identity.systemPrompt.length} / 32000</p>
@@ -998,7 +962,7 @@ export class CrowClawHarnessView extends LitElement {
     return html`<div class="stack">
       ${doc.prompt.sections.map((section, index) => html`<div class="stack">
         <span class="row"><span class="mono">${index + 1}.</span><strong class="grow">${section.label}</strong>
-          ${section.locked ? html`<span class="tag">${t('harness.locked')}</span>` : html`<span class="tag ${section.enabled ? 'accent' : ''}">${section.enabled ? 'on' : 'off'}</span>`}</span>
+          ${section.locked ? html`<span class="tag">${t('harness.locked')}</span>` : html`<span class="tag ${section.enabled ? 'ac' : ''}">${section.enabled ? 'on' : 'off'}</span>`}</span>
         <span class="hint">${SECTION_DESCRIPTIONS[section.id] ?? ''}</span>
       </div>`)}
       <p class="hint">${t('harness.lockedHint')}</p>
@@ -1009,7 +973,7 @@ export class CrowClawHarnessView extends LitElement {
     const t = this.t;
     const slotField = (slot: 'fast' | 'vision', label: string) => doc.models[slot] === undefined ? nothing : html`
       <label class="field">${label}
-        <input type="text" list="hv-model-options" .value=${doc.models[slot] ?? ''}
+        <input class="form-input" type="text" list="hv-model-options" .value=${doc.models[slot] ?? ''}
           @change=${(e: Event) => this.mutate((d) => { d.models[slot] = (e.target as HTMLInputElement).value.trim(); })}>
       </label>`;
     return html`
@@ -1032,7 +996,7 @@ export class CrowClawHarnessView extends LitElement {
         const target = d.skills.find((s) => s.slug === skill.slug);
         if (target) target.enabled = value;
       }), false, true)}
-      ${skill.always ? html`<span class="tag accent">${t('harness.always')}</span>` : this.switchInput(t('harness.pin'), skill.pinned, (value) => this.mutate((d) => {
+      ${skill.always ? html`<span class="tag ac">${t('harness.always')}</span>` : this.switchInput(t('harness.pin'), skill.pinned, (value) => this.mutate((d) => {
         const target = d.skills.find((s) => s.slug === skill.slug);
         if (target) target.pinned = value;
         d.skills = normalizeSkillOrder(d.skills);
@@ -1050,16 +1014,16 @@ export class CrowClawHarnessView extends LitElement {
     return html`
       <div class="stack">
         ${doc.tools.toolsets.map((ts) => html`<div class="row">
-          <button class="preset-row grow" aria-pressed=${key === ts.name} @click=${() => this.select('tools', ts.name)}>
+          <button type="button" class="preset-row grow" aria-pressed=${key === ts.name} @click=${() => this.select('tools', ts.name)}>
             <span>${ts.name}</span><span class="mono">${ts.builtIn ? t('harness.builtIn') : t('harness.custom')} · ${ts.tools.length}</span>
           </button>
-          <button class="small ghost" @click=${() => this.duplicateToolset(ts)}>${t('harness.duplicate')}</button>
+          <crowclaw-button size="sm" variant="ghost" @click=${() => this.duplicateToolset(ts)}>${t('harness.duplicate')}</crowclaw-button>
         </div>`)}
-        <div><button class="small" @click=${() => this.duplicateToolset()}>${t('harness.newToolset')}</button></div>
+        <div><crowclaw-button size="sm" variant="secondary" @click=${() => this.duplicateToolset()}>${t('harness.newToolset')}</crowclaw-button></div>
       </div>
       ${toolset ? this.renderToolsetEditor(toolset, knownTools) : nothing}
       <h3>${t('harness.toolToggles')}</h3>
-      <input type="search" aria-label=${t('harness.searchTools')} placeholder=${t('harness.searchTools')}
+      <input class="form-input" type="search" aria-label=${t('harness.searchTools')} placeholder=${t('harness.searchTools')}
         .value=${this.toolQuery} @input=${(e: Event) => { this.toolQuery = (e.target as HTMLInputElement).value; }}>
       <div class="checks">
         ${visibleTools.map((name) => html`<label>
@@ -1091,7 +1055,7 @@ export class CrowClawHarnessView extends LitElement {
     const available = knownTools.filter((name) => !toolset.tools.includes(name));
     return html`
       <label class="field">${t('harness.name')}
-        <input type="text" .value=${toolset.name} @change=${(e: Event) => {
+        <input class="form-input" type="text" .value=${toolset.name} @change=${(e: Event) => {
           const next = (e.target as HTMLInputElement).value.trim();
           if (!next || next === toolset.name) return;
           update((ts, d) => {
@@ -1104,7 +1068,7 @@ export class CrowClawHarnessView extends LitElement {
         }}>
       </label>
       <label class="field">${t('harness.description')}
-        <input type="text" .value=${toolset.description ?? ''} @input=${(e: Event) => update((ts) => {
+        <input class="form-input" type="text" .value=${toolset.description ?? ''} @input=${(e: Event) => update((ts) => {
           const value = (e.target as HTMLInputElement).value;
           if (value) ts.description = value; else delete ts.description;
         })}>
@@ -1117,12 +1081,12 @@ export class CrowClawHarnessView extends LitElement {
         .labelFn=${(item: unknown) => String(item)}
         .strings=${this.sortableStrings()}
         .renderItem=${(item: unknown) => html`<div class="row"><span class="grow mono">${String(item)}</span>
-          <button class="small ghost danger" aria-label="${t('harness.remove')} ${String(item)}"
-            @click=${() => update((ts) => { ts.tools = ts.tools.filter((name) => name !== item); })}>${t('harness.remove')}</button></div>`}
+          <crowclaw-button size="sm" variant="ghost" aria-label="${t('harness.remove')} ${String(item)}"
+            @click=${() => update((ts) => { ts.tools = ts.tools.filter((name) => name !== item); })}>${t('harness.remove')}</crowclaw-button></div>`}
         @reorder=${(e: CustomEvent<ReorderDetail>) => update((ts) => { ts.tools = moveItem(ts.tools, e.detail.from, e.detail.to); })}
       ></crowclaw-sortable-list>` : nothing}
       <label class="field">${t('harness.addTool')}
-        <select @change=${(e: Event) => {
+        <select class="form-select" @change=${(e: Event) => {
           const select = e.target as HTMLSelectElement;
           const value = select.value;
           select.value = '';
@@ -1132,13 +1096,13 @@ export class CrowClawHarnessView extends LitElement {
           ${available.map((name) => html`<option value=${name}>${name}</option>`)}
         </select>
       </label>
-      <div><button class="small danger" @click=${() => {
+      <div><crowclaw-button size="sm" variant="danger" @click=${() => {
         this.mutate((d) => {
           d.tools.toolsets = d.tools.toolsets.filter((ts) => ts.name !== toolset.name);
           if (d.tools.activeToolset === toolset.name) d.tools.activeToolset = null;
         });
         this.select('tools');
-      }}>${t('harness.delete')}</button></div>
+      }}>${t('harness.delete')}</crowclaw-button></div>
     `;
   }
 
@@ -1160,7 +1124,7 @@ export class CrowClawHarnessView extends LitElement {
     const t = this.t;
     const preset = key ? doc.presets.find((p) => p.name === key) : undefined;
     const activeSelect = html`<label class="field">${t('harness.activePreset')}
-      <select @change=${(e: Event) => this.mutate((d) => { d.activePreset = (e.target as HTMLSelectElement).value || null; })}>
+      <select class="form-select" @change=${(e: Event) => this.mutate((d) => { d.activePreset = (e.target as HTMLSelectElement).value || null; })}>
         <option value="" ?selected=${!doc.activePreset}>${t('harness.none')}</option>
         ${doc.presets.map((p) => html`<option value=${p.name} ?selected=${doc.activePreset === p.name}>${p.name}</option>`)}
       </select>
@@ -1183,7 +1147,7 @@ export class CrowClawHarnessView extends LitElement {
     return html`
       ${activeSelect}
       <label class="field">${t('harness.name')}
-        <input type="text" .value=${preset.name} @change=${(e: Event) => {
+        <input class="form-input" type="text" .value=${preset.name} @change=${(e: Event) => {
           const next = (e.target as HTMLInputElement).value.trim();
           if (!next || next === preset.name || doc.presets.some((p) => p.name === next)) return;
           update((p, d) => {
@@ -1194,19 +1158,19 @@ export class CrowClawHarnessView extends LitElement {
         }}>
       </label>
       <label class="field">${t('harness.description')}
-        <input type="text" .value=${preset.description ?? ''} @input=${(e: Event) => update((p) => {
+        <input class="form-input" type="text" .value=${preset.description ?? ''} @input=${(e: Event) => update((p) => {
           const value = (e.target as HTMLInputElement).value;
           if (value) p.description = value; else delete p.description;
         })}>
       </label>
       <label class="field">${t('harness.toolset')}
-        <select @change=${(e: Event) => update((p) => { p.toolset = (e.target as HTMLSelectElement).value || null; })}>
+        <select class="form-select" @change=${(e: Event) => update((p) => { p.toolset = (e.target as HTMLSelectElement).value || null; })}>
           <option value="" ?selected=${!preset.toolset}>${t('harness.none')}</option>
           ${doc.tools.toolsets.map((ts) => html`<option value=${ts.name} ?selected=${preset.toolset === ts.name}>${ts.name}</option>`)}
         </select>
       </label>
       <label class="field">${t('harness.modelOverride')}
-        <input type="text" list="hv-model-options" .value=${preset.model ?? ''} placeholder=${t('harness.none')}
+        <input class="form-input" type="text" list="hv-model-options" .value=${preset.model ?? ''} placeholder=${t('harness.none')}
           @change=${(e: Event) => update((p) => { p.model = (e.target as HTMLInputElement).value.trim() || null; })}>
       </label>
       <span class="muted">${t('harness.presetSkills')}</span>
@@ -1220,25 +1184,25 @@ export class CrowClawHarnessView extends LitElement {
           @change=${(e: Event) => toggleIn('mcp', name, (e.target as HTMLInputElement).checked)}>
         ${name}</label>`)}</div>`}
       <span class="muted">${t('harness.presetTools')}</span>
-      <input type="search" aria-label=${t('harness.searchTools')} placeholder=${t('harness.searchTools')}
+      <input class="form-input" type="search" aria-label=${t('harness.searchTools')} placeholder=${t('harness.searchTools')}
         .value=${this.presetToolQuery} @input=${(e: Event) => { this.presetToolQuery = (e.target as HTMLInputElement).value; }}>
       <div class="checks">${visibleTools.map((name) => html`<label>
         <input type="checkbox" .checked=${preset.tools.includes(name)}
           @change=${(e: Event) => toggleIn('tools', name, (e.target as HTMLInputElement).checked)}>
         <span class="mono">${name}</span></label>`)}</div>
       <label class="field">${t('harness.promptAppend')}
-        <textarea rows="4" maxlength="8000" .value=${preset.systemPromptAppend ?? ''}
+        <textarea class="form-input" rows="4" maxlength="8000" .value=${preset.systemPromptAppend ?? ''}
           @input=${(e: Event) => update((p) => { p.systemPromptAppend = (e.target as HTMLTextAreaElement).value || null; })}></textarea>
       </label>
       <div class="actions">
-        <button class="small" @click=${() => this.addPreset(preset)}>${t('harness.duplicate')}</button>
-        <button class="small danger" @click=${() => {
+        <crowclaw-button size="sm" variant="secondary" @click=${() => this.addPreset(preset)}>${t('harness.duplicate')}</crowclaw-button>
+        <crowclaw-button size="sm" variant="danger" @click=${() => {
           this.mutate((d) => {
             d.presets = reindexOrder(d.presets.filter((p) => p.name !== preset.name));
             if (d.activePreset === preset.name) d.activePreset = null;
           });
           this.select('presets');
-        }}>${t('harness.delete')}</button>
+        }}>${t('harness.delete')}</crowclaw-button>
       </div>
     `;
   }
@@ -1267,7 +1231,7 @@ export class CrowClawHarnessView extends LitElement {
     const t = this.t;
     const numberField = (label: string, value: number | null, opts: { min: number; max: number; step: number; nullable?: boolean }, set: (d: HarnessDocument, v: number | null) => void) => html`
       <label class="field">${label}
-        <input type="number" min=${opts.min} max=${opts.max} step=${opts.step} .value=${value === null ? '' : String(value)}
+        <input class="form-input" type="number" min=${opts.min} max=${opts.max} step=${opts.step} .value=${value === null ? '' : String(value)}
           placeholder=${opts.nullable ? t('harness.providerDefault') : ''}
           @change=${(e: Event) => this.mutate((d) => {
             const raw = (e.target as HTMLInputElement).value.trim();

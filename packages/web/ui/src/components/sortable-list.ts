@@ -420,20 +420,20 @@ export class CrowClawSortableList extends LitElement {
           transition: transform var(--duration-fast) var(--ease-spring), box-shadow var(--duration-fast) var(--ease-spring), border-color var(--duration-fast) var(--ease-spring);
         }
         .csl-item.csl-grabbed { border-color: var(--accent); background: var(--accent-soft); }
-        .csl-item.csl-dragging { z-index: 2; transition: none; box-shadow: var(--shadow-md); border-color: var(--border-strong); background: var(--surface-2); }
+        .csl-item.csl-dragging { z-index: calc(var(--z-raised) + 1); transition: none; box-shadow: var(--shadow-md); border-color: var(--border-strong); background: var(--surface-2); }
         .csl-handle {
           flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
-          width: 28px; min-height: 36px; padding: 0; border: none; background: transparent;
+          width: calc(var(--control-sm) + var(--sp-1)); min-height: calc(var(--control-md) + var(--sp-1)); padding: 0; border: none; background: transparent;
           color: var(--text-muted); cursor: grab; border-radius: var(--radius-sm); touch-action: none;
         }
         .csl-handle:hover { color: var(--text); background: var(--surface-2); }
-        .csl-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+        .csl-handle:focus-visible { outline: var(--focus-ring); outline-offset: calc(var(--focus-ring-offset) * -1); }
         .csl-handle[aria-pressed='true'] { color: var(--accent); cursor: grabbing; }
         crowclaw-sortable-list[disabled] .csl-handle { cursor: not-allowed; opacity: 0.4; }
         .csl-body { flex: 1 1 auto; min-width: 0; padding: var(--sp-2) var(--sp-3) var(--sp-2) 0; color: var(--text); }
         .csl-indicator {
           position: absolute; left: var(--sp-1); right: var(--sp-1); height: 2px; margin-top: -1px;
-          background: var(--accent); border-radius: var(--radius-sm); pointer-events: none; z-index: 3;
+          background: var(--accent); border-radius: var(--radius-sm); pointer-events: none; z-index: calc(var(--z-raised) + 2);
         }
         .csl-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
         @media (prefers-reduced-motion: reduce) {

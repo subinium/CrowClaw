@@ -124,6 +124,14 @@ export class CrowClawButton extends LitElement {
       border-color: var(--error-strong-hover);
     }
 
+    /* Toggle buttons (aria-pressed) read as selected with the accent tint. */
+    button.secondary[aria-pressed='true'],
+    button.ghost[aria-pressed='true'] {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--accent);
+    }
+
     button:disabled {
       opacity: 0.45;
       cursor: not-allowed;
@@ -191,6 +199,10 @@ export class CrowClawButton extends LitElement {
   @property({ type: String, attribute: 'aria-label' })
   ariaLabelOverride: string | null = null;
 
+  /** Toggle-button state, forwarded to the inner <button>. */
+  @property({ type: String, attribute: 'aria-pressed' })
+  ariaPressedOverride: 'true' | 'false' | null = null;
+
   render() {
     const isDisabled = this.disabled || this.loading;
     const cls = `${this.variant} ${this.size}${this.loading ? ' is-loading' : ''}`;
@@ -201,6 +213,7 @@ export class CrowClawButton extends LitElement {
         ?disabled=${isDisabled}
         aria-busy=${this.loading ? 'true' : 'false'}
         aria-label=${ifDefined(this.ariaLabelOverride ?? undefined)}
+        aria-pressed=${ifDefined(this.ariaPressedOverride ?? undefined)}
         @click=${this._onClick}
       >
         ${this.loading
